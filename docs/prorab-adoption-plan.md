@@ -57,7 +57,7 @@ Default versioning rule: projects **reference** canonical shared scripts on this
 
 Target repo: `C:\git\github-projects-workflow`
 Proposed issue: `workflow: evidence-bound review, decision gates, and status precondition`
-Likely files: `skills/github-projects-workflow/SKILL.md`, `skills/pass-to-skeptic/SKILL.md`, `scripts/ghp.py` only for diagnostics/error clarity, `scripts/review_fingerprint.py` or similarly named helper, focused tests in `tests/`, possibly a short `README.md` summary.
+Likely files: `skills/github-projects-workflow/SKILL.md`, `skills/pass-to-skeptic/SKILL.md`, `scripts/ghp.py` only for diagnostics/error clarity, `scripts/review_fingerprint.py`, focused tests in `tests/`, possibly a short `README.md` summary.
 
 ### 1.1 Status precondition, not fallback
 
@@ -93,13 +93,14 @@ branch: <branch>
 touched_files:
 - <repo-relative-posix-path>
 clean_check: git status --porcelain -- <touched_files> => EMPTY
-diff_sha256: <sha256 of normalized diff bytes>
 ```
 
 Rules:
 
 - the reviewer covers exactly `git diff <base>...<head>`;
+- `touched_files` is sorted lexicographically;
 - paths are repo-relative and use `/` regardless of Windows, Git Bash, or WSL spelling;
+- no separate `diff_sha256` is required for a clean committed range: the exact base/head pair plus sorted touched-file list is deterministic and avoids underspecified diff serialization;
 - any new commit, rebase, or working-tree edit to a touched path invalidates the verdict;
 - a verdict without `VALID FOR` is incomplete.
 
@@ -107,9 +108,10 @@ For uncommitted or text-artifact review, the packet uses deterministic per-file 
 
 ```text
 INPUT FINGERPRINTS:
-sha256  <hex>  <repo-relative-posix-path>
-sha256  <hex>  <repo-relative-posix-path>
-ABSENT  <repo-relative-posix-path>  # only for explicitly conditional inputs
+sha256       <hex>  <repo-relative-posix-path>
+sha256       <hex>  <repo-relative-posix-path>
+ABSENT       <repo-relative-posix-path>  # declared conditional, expected but missing
+NOT_REQUIRED <repo-relative-posix-path>  # declared conditional, explicitly not applicable
 ```
 
 Required normalization rules:
@@ -117,8 +119,9 @@ Required normalization rules:
 - paths are resolved against the repo root and emitted as sorted repo-relative POSIX paths;
 - file bytes are hashed exactly as stored;
 - missing required files are an error, not an `ABSENT` line;
-- `ABSENT` is allowed only for inputs declared conditional by the workflow;
-- “equivalent command” is not acceptable once a helper exists; use the helper so output is stable across Windows/Git Bash/WSL.
+- `ABSENT` and `NOT_REQUIRED` are allowed only for inputs declared conditional by the workflow;
+- if a conditionally not-required file exists on disk, it is treated as an input and hashed; `NOT_REQUIRED` may be recorded only when the file does not exist;
+- “equivalent command” is not acceptable once a helper exists; use `scripts/review_fingerprint.py` so output is stable across Windows/Git Bash/WSL.
 
 ### 1.3 `NEEDS DECISION` outcome
 
@@ -152,13 +155,14 @@ Every adversarial review verdict that can cause rework must contain a finding ta
 Rules:
 
 - finding IDs are assigned by the reviewer as `r<review-round>-F<serial>`;
-- the next reviewer carries forward every unresolved prior finding and marks it `resolved`, `unresolved`, or `regressed`;
-- newly discovered findings receive new IDs in the current round;
-- a finding is “repeated unresolved” only when the same finding ID is still `unresolved` after a rework pass;
+- the closed status enum is exactly `new`, `resolved`, `unresolved`, `regressed`; no aliases such as `open`;
+- the next reviewer carries forward every prior finding and marks it `resolved`, `unresolved`, or `regressed`;
+- newly discovered findings are `new` and receive new IDs in the current round;
+- for repeat counting, `unresolved` and `regressed` both count as unresolved; `new` begins counting only after the next rework pass;
 - if the same finding ID remains unresolved after **2 rework attempts**, the next state is `NEEDS DECISION` rather than another silent retry;
-- genuinely new findings do not count as repeats of an old finding, but the review round itself still counts toward the raw outer cap;
-- the raw `ghp rounds` count remains an outer informational/backstop cap of **6** review rounds; it is not the semantic repeated-finding counter;
-- the owner may grant a dated extension in an Issue comment; otherwise the cap is not bypassed.
+- genuinely new findings do not count as repeats of an old finding;
+- the raw `ghp rounds` count is an outer cap of **6 recorded `NEEDS REWORK` verdicts** under the current tool semantics; it is not the semantic repeated-finding counter and does not count a `PASS` verdict that terminates the loop;
+- owner extension is manual, not machine-readable in current `ghp`: the owner must write a dated Issue comment explicitly overriding the cap, and the implementing session must quote that comment in the next review request; `ghp rounds --escalate` may still report cap reached, so the extension is a human decision recorded outside the tool rather than a silent bypass.
 
 ### 1.5 Protected process files
 
@@ -211,7 +215,7 @@ The existing Russian statuses and verdicts remain authoritative. No parallel Eng
 
 ### 2.2 Deterministic review input closure
 
-The reviewer verdict must embed or reference a fingerprint manifest covering the complete input closure.
+The reviewer verdict must **embed** the fingerprint manifest directly in `chapters/reviews/<slug>.md`. Referencing a separate mutable manifest file is not allowed; if a future immutable manifest artifact is introduced, it must have its own commit-bound integrity rule before use.
 
 Required content inputs:
 
@@ -232,15 +236,19 @@ Conditional inputs:
 
 - `chapters/audits/<slug>_physics.md` when the ledger header requests physics audit;
 - `chapters/audits/<slug>_sources.md` when the ledger header requests source audit;
+- every `glossary/*.md` card cited as an operative constraint in the ledger/matrix for this chapter;
 - previous `chapters/reviews/<slug>.md` content for repeat passes;
-- exact `references/...` files used by the reviewer to verify direct quotations or contested attribution.
+- exact `references/...` files used by the reviewer to verify direct quotations or contested attribution;
+- any additional file the reviewer actually uses as evidence for the verdict, listed explicitly.
 
 Conditional-file rules:
 
-- if the ledger says an audit is `не требуется`, the manifest records `ABSENT` for that audit path and the verdict prose states the reason `not required`;
+- if the ledger says an audit is `не требуется` and the file does not exist, the manifest records `NOT_REQUIRED`;
+- if the ledger says an audit is `не требуется` but the file exists, the file is treated as an input and hashed rather than ignored;
 - if the ledger says an audit is requested and the file is absent, the review cannot be accepted;
 - if no reference files were read for quote verification, the manifest records `REFERENCES: none`;
-- if reference files were read, each is fingerprinted explicitly.
+- if reference files were read, each is fingerprinted explicitly;
+- if the ledger cites no glossary constraints, the glossary closure is `none`; otherwise each cited glossary card must be present and fingerprinted.
 
 Any byte change in a required or included conditional input invalidates acceptance. Canon inputs are included deliberately: a canon edit during an in-flight review invalidates the old verdict rather than leaving ambiguity.
 
@@ -249,7 +257,7 @@ Any byte change in a required or included conditional input invalidates acceptan
 The review artifact cannot hash itself before its own verdict is written. Therefore acceptance is commit-bound:
 
 - the review pass ends only after `chapters/reviews/<slug>.md` is committed;
-- the reviewer/session records the acceptance commit SHA outside the artifact in the Issue comment or final handoff for the card; a hash inside the artifact cannot prove post-verdict immutability;
+- the reviewer/session must record the acceptance commit SHA in a durable Issue comment using exactly `REVIEW-ACCEPTANCE artifact=chapters/reviews/<slug>.md sha=<full-sha>`; a final handoff may duplicate it but is not sufficient by itself; a hash inside the artifact cannot prove post-verdict immutability;
 - the canon keeper verifies before writing the passport:
 
 ```bash
@@ -269,7 +277,7 @@ Book review tables adopt stable finding IDs:
 ```markdown
 | finding_id | Статус | Тест | Место | Дефект | Что исправить |
 |---|---|---|---|---|---|
-| r1-F01 | new/open/resolved/unresolved | ... | ... | ... | ... |
+| r1-F01 | new/resolved/unresolved/regressed | ... | ... | ... | ... |
 ```
 
 Rules mirror Stage 1:
@@ -334,27 +342,28 @@ Lock design constraints for this workstation:
 - bypass risk is explicit: if a session or human runs tests outside the lock, the lock cannot guarantee isolation. If such a bypass causes a collision, rollout stops and the process is reconsidered;
 - kill switch: remove wrapper references from prompts/docs; the script itself must not be required for normal human test runs.
 
-Smoke command must prove the outside-repo contract, for example:
+Smoke command must prove the outside-repo contract. The wrapper is required to print a machine-readable effective lock directory line `LOCKROOT=<absolute-path>` before executing the inner command:
 
 ```powershell
 $env:AGENT_TEST_LOCKDIR = Join-Path $env:LOCALAPPDATA 'agent-test-locks\smoke'
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests-lock.ps1 -Who smoke -- python -c "print('lock-ok')"
 ```
 
-Expected result: exit 0 and stdout contains `lock-ok`; the lock root is the override above, not any repo directory.
+Expected result: exit 0; output contains `lock-ok`; output contains `LOCKROOT=` under `%LOCALAPPDATA%\agent-test-locks\smoke`; and the reported lock root is not inside the repository. A green smoke without the `LOCKROOT` assertion does not count.
 
 Executable test matrix before any adoption reference:
 
 | case | harness shape | expected |
 |---|---|---|
-| concurrent acquisition | two PowerShell wrapper processes started together | exactly one holder per slot; loser waits or fails according to design |
+| concurrent acquisition | two PowerShell wrapper processes started together, each writing start/end timestamps | both exit 0; exactly one holder per slot; timestamp intervals for the same slot do not overlap |
 | stale lock | fixture owner heartbeat older than threshold with dead PID | wrapper recovers and exits 0 for the inner command |
-| timeout | inner `python -c "import time; time.sleep(60)"` with short `-MaxMin` | wrapper returns the defined timeout code and releases lock |
-| Git Bash invocation | invoke through Git Bash using `cmd //c` pattern where needed | no false-green empty `cmd /c` run |
+| timeout | inner `python -c "import time; time.sleep(60)"` with short `-MaxMin` | wrapper exits 124 and releases the lock |
+| Git Bash invocation | invoke through Git Bash using `cmd //c` pattern where needed | inner command output is present; no false-green empty `cmd /c` run |
 | interrupt | terminate wrapper process in a controlled fixture | lock is released or becomes recoverable by heartbeat expiry |
-| slots | `-Slots 2` with two isolated commands | both run; third waits |
+| slots | `-Slots 2` with two isolated commands and a third competing command | first two may run concurrently; the third starts only after a slot is released |
+| lock-root proof | capture wrapper output in smoke and matrix tests | `LOCKROOT=` is under the configured override/default outside-repo root; no lock path under the repo is reported |
 
-The matrix must be executable through a test harness or documented script, not prose-only. Expected exit codes must match the implemented contract; if Prorab-compatible codes are retained, timeout is 124, bad parameters 2, command-not-found 127, Ctrl+C 130, and lock-loss 75.
+The exit-code contract is fixed before implementation: timeout 124, bad parameters 2, command-not-found 127, Ctrl+C/interrupt 130, lock-loss 75, inner-command exit code otherwise. The matrix must be executable through a test harness or documented script, not prose-only.
 
 Stale-lock operator runbook:
 
