@@ -86,6 +86,15 @@ def test_path_escaping_repo_is_error(tmp_path):
     assert "path escapes repo root" in r.stderr
 
 
+def test_existing_directory_is_not_conditional_absence(tmp_path):
+    root = make_repo(tmp_path)
+    (root / "docs").mkdir()
+    for flag in ("--file", "--optional", "--not-required"):
+        r = run_fp("--repo", root, flag, "docs")
+        assert r.returncode == 2
+        assert "input path is not a regular file: docs" in r.stderr
+
+
 def test_sentinel_ordering_is_fixed(tmp_path):
     root = make_repo(tmp_path)
     r = run_fp(
@@ -128,6 +137,25 @@ def test_previous_review_hashes_bytes_at_recorded_commit(tmp_path):
         "INPUT FINGERPRINTS:",
         f"PREVIOUS_REVIEW commit={commit} sha256={sha(b'pass one\n')}",
     ]
+
+
+def test_previous_review_rejects_mutable_or_short_revision(tmp_path):
+    root = make_repo(tmp_path)
+    git(root, "init")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "user.name", "Test")
+    (root / "review.md").write_bytes(b"pass one\n")
+    git(root, "add", "review.md")
+    git(root, "commit", "-m", "pass one")
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, check=True,
+        stdout=subprocess.PIPE, text=True,
+    ).stdout.strip()
+
+    for rev in ("HEAD", "main", commit[:12], commit.upper()):
+        r = run_fp("--repo", root, "--previous-review", "review.md", rev)
+        assert r.returncode == 2
+        assert "full lowercase 40/64-char hex SHA" in r.stderr
 
 
 def test_absolute_windows_path_normalizes_to_repo_relative(tmp_path):

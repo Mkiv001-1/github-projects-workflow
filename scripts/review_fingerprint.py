@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -14,9 +15,7 @@ SENTINEL_ORDER = {
     "GLOSSARY_NONE": 2,
 }
 
-
-def _display_path(path):
-    return path.replace(os.sep, "/")
+FULL_SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
 
 def _translate_mnt_path(raw):
@@ -82,7 +81,10 @@ def collect(args):
         try:
             path, rel = normalize_repo_path(root, raw)
             remember(rel, kind)
-            exists = path.is_file()
+            exists = path.exists() or path.is_symlink()
+            if exists and not path.is_file():
+                errors.append(f"input path is not a regular file: {rel}")
+                return
             if kind == "required" and not exists:
                 errors.append(f"missing required file: {rel}")
                 return
@@ -108,6 +110,8 @@ def collect(args):
     elif args.previous_review:
         raw_path, commit = args.previous_review
         try:
+            if not FULL_SHA_RE.fullmatch(commit):
+                raise ValueError(f"--previous-review commit must be a full lowercase 40/64-char hex SHA: {commit}")
             _, rel = normalize_repo_path(root, raw_path)
             data = git_object_bytes(root, commit, rel)
             previous = ("PREVIOUS_REVIEW", commit, sha256_bytes(data))

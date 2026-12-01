@@ -108,17 +108,17 @@ For uncommitted or text-artifact review, the packet uses deterministic per-file 
 
 ```text
 INPUT FINGERPRINTS:
-sha256          <hex>  <repo-relative-posix-path>
-sha256          <hex>  <repo-relative-posix-path>
-ABSENT          <repo-relative-posix-path>  # declared conditional, expected but missing
-NOT_REQUIRED    <repo-relative-posix-path>  # declared conditional, explicitly not applicable
+sha256       <hex>  <repo-relative-posix-path>
+sha256       <hex>  <repo-relative-posix-path>
+ABSENT       <repo-relative-posix-path>
+NOT_REQUIRED <repo-relative-posix-path>
 PREVIOUS_REVIEW commit=<full-sha> sha256=<hex>
 PREVIOUS_REVIEW_NONE
 REFERENCES_NONE
 GLOSSARY_NONE
 ```
 
-`REFERENCES_NONE`, `GLOSSARY_NONE`, `PREVIOUS_REVIEW`, and `PREVIOUS_REVIEW_NONE` are machine-compared sentinel/input lines, not prose. At most one line from each sentinel family may appear; if the corresponding input set is non-empty, use normal `sha256` lines (or `PREVIOUS_REVIEW` for the prior review input) instead of the `*_NONE` sentinel.
+`REFERENCES_NONE`, `GLOSSARY_NONE`, `PREVIOUS_REVIEW`, and `PREVIOUS_REVIEW_NONE` are machine-compared sentinel/input lines, not prose. At most one line from each sentinel family may appear; if the corresponding input set is non-empty, use normal `sha256` lines (or `PREVIOUS_REVIEW` for the prior review input) instead of the `*_NONE` sentinel. Whitespace in emitted lines is significant because comparison is exact line comparison of helper-generated output; do not hand-align or reformat the manifest.
 
 Required normalization rules:
 

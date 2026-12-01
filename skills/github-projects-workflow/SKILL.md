@@ -220,7 +220,19 @@ python scripts/review_fingerprint.py --repo . \
   --not-required path/to/not-needed.md
 ```
 
-Helper emits deterministic `INPUT FINGERPRINTS` lines. Required missing files are errors. Conditional missing files use exact `ABSENT`/`NOT_REQUIRED` grammar; sentinels such as `PREVIOUS_REVIEW_NONE`, `REFERENCES_NONE`, `GLOSSARY_NONE` are machine-compared lines, not prose. Не заменять helper «эквивалентной командой», если helper доступен.
+Helper emits deterministic `INPUT FINGERPRINTS` lines in these exact forms:
+
+```text
+sha256       <hex>  <repo-relative-posix-path>
+ABSENT       <repo-relative-posix-path>
+NOT_REQUIRED <repo-relative-posix-path>
+PREVIOUS_REVIEW commit=<full-sha> sha256=<hex>
+PREVIOUS_REVIEW_NONE
+REFERENCES_NONE
+GLOSSARY_NONE
+```
+
+Required missing files are errors. Conditional missing files use exact `ABSENT`/`NOT_REQUIRED` grammar; sentinels are machine-compared lines, not prose. Whitespace is significant because comparison is exact line comparison of helper-generated output. `--previous-review` accepts only a full lowercase 40/64-character hex commit SHA; mutable refs such as `HEAD` or branch names are rejected. Не заменять helper «эквивалентной командой», если helper доступен.
 
 ## Phase 5: VERDICT / CLOSE
 
