@@ -70,6 +70,7 @@ MCP github optional; do not depend on it.
 | Project starter | `templates/project-local/` |
 | Lifecycle CLI | `scripts/ghp.py` |
 | Evidence fingerprint helper | `scripts/review_fingerprint.py` |
+| Windows agent test lock | `scripts/tests-lock.ps1` + `docs/agent-test-lock.md` |
 | F-008 exec gate | `scripts/f008_gate.py` (PreToolUse hook) |
 | ps1-encoding gate | `scripts/ps1_gate.py` (PreToolUse hook) |
 | WSL payload runner | `scripts/wsl-run.sh` |
@@ -118,6 +119,17 @@ python scripts/review_fingerprint.py --repo . \
 For committed code review use the `VALID FOR` packet documented in
 `skills/github-projects-workflow/SKILL.md`; no separate normalized diff hash is
 required for a clean commit range.
+
+## Windows agent test lock (opt-in)
+
+`scripts/tests-lock.ps1` serializes cooperating agent-run test suites through
+an outside-repository lock root (`%LOCALAPPDATA%\agent-test-locks` or
+`AGENT_TEST_LOCKDIR`) plus a project subdirectory. It prints `LOCKROOT=<path>`,
+implements the fixed exit-code contract, heartbeat/stale recovery, slots, and
+Job Object cleanup. It is a coordination aid only, not enforcement against
+non-participating processes and never a production deploy dependency. Evaluation,
+smoke command, exit codes, test matrix, and stale-lock runbook:
+`docs/agent-test-lock.md`.
 
 ## PreToolUse gates (payload corruption classes)
 
