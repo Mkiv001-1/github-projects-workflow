@@ -3,7 +3,7 @@
 Coordination issue: https://github.com/Mkiv001-1/github-projects-workflow/issues/19
 Source reviewed: https://github.com/gorodchikov/prorab at `f1419cb242b2d10c61ccfdeb63ecd29b4607e513` (`0.3.1`, MIT)
 Date: 2026-12-01
-Current revision: r3, after skeptic r2 (`NEEDS REWORK`)
+Current revision: r5, after skeptic r4 (`NEEDS REWORK`) and owner decision to use revision-aware prior-review hashing
 
 ## Decision
 
@@ -108,15 +108,22 @@ For uncommitted or text-artifact review, the packet uses deterministic per-file 
 
 ```text
 INPUT FINGERPRINTS:
-sha256       <hex>  <repo-relative-posix-path>
-sha256       <hex>  <repo-relative-posix-path>
-ABSENT       <repo-relative-posix-path>  # declared conditional, expected but missing
-NOT_REQUIRED <repo-relative-posix-path>  # declared conditional, explicitly not applicable
+sha256          <hex>  <repo-relative-posix-path>
+sha256          <hex>  <repo-relative-posix-path>
+ABSENT          <repo-relative-posix-path>  # declared conditional, expected but missing
+NOT_REQUIRED    <repo-relative-posix-path>  # declared conditional, explicitly not applicable
+REFERENCES_NONE
+GLOSSARY_NONE
+PREVIOUS_REVIEW commit=<full-sha> sha256=<hex>
+PREVIOUS_REVIEW_NONE
 ```
+
+`REFERENCES_NONE`, `GLOSSARY_NONE`, `PREVIOUS_REVIEW`, and `PREVIOUS_REVIEW_NONE` are machine-compared sentinel/input lines, not prose. At most one line from each sentinel family may appear; if the corresponding input set is non-empty, use normal `sha256` lines (or `PREVIOUS_REVIEW` for the prior review input) instead of the `*_NONE` sentinel.
 
 Required normalization rules:
 
 - paths are resolved against the repo root and emitted as sorted repo-relative POSIX paths;
+- normal `sha256` lines are sorted by path, followed by `ABSENT`/`NOT_REQUIRED` lines sorted by path, followed by sentinel/input lines in this fixed order when present: `PREVIOUS_REVIEW` or `PREVIOUS_REVIEW_NONE`, `REFERENCES_NONE`, `GLOSSARY_NONE`;
 - file bytes are hashed exactly as stored;
 - missing required files are an error, not an `ABSENT` line;
 - `ABSENT` and `NOT_REQUIRED` are allowed only for inputs declared conditional by the workflow;
@@ -237,7 +244,7 @@ Conditional inputs:
 - `chapters/audits/<slug>_physics.md` when the ledger header requests physics audit;
 - `chapters/audits/<slug>_sources.md` when the ledger header requests source audit;
 - every `glossary/*.md` card cited as an operative constraint in the ledger/matrix for this chapter;
-- previous `chapters/reviews/<slug>.md` content for repeat passes;
+- for repeat passes, the previous content of `chapters/reviews/<slug>.md` **at its recorded prior-pass commit**, not the mutable current file;
 - exact `references/...` files used by the reviewer to verify direct quotations or contested attribution;
 - any additional file the reviewer actually uses as evidence for the verdict, listed explicitly.
 
@@ -246,18 +253,24 @@ Conditional-file rules:
 - if the ledger says an audit is `не требуется` and the file does not exist, the manifest records `NOT_REQUIRED`;
 - if the ledger says an audit is `не требуется` but the file exists, the file is treated as an input and hashed rather than ignored;
 - if the ledger says an audit is requested and the file is absent, the review cannot be accepted;
-- if no reference files were read for quote verification, the manifest records `REFERENCES: none`;
+- if no reference files were read for quote verification, the manifest records exactly `REFERENCES_NONE`;
 - if reference files were read, each is fingerprinted explicitly;
-- if the ledger cites no glossary constraints, the glossary closure is `none`; otherwise each cited glossary card must be present and fingerprinted.
+- if the ledger cites no glossary constraints, the manifest records exactly `GLOSSARY_NONE`; otherwise each cited glossary card must be present and fingerprinted;
+- for pass 1 the manifest records exactly `PREVIOUS_REVIEW_NONE`; for pass N>1 it records exactly one `PREVIOUS_REVIEW commit=<full-sha> sha256=<hex>` line.
 
 Any byte change in a required or included conditional input invalidates acceptance. Canon inputs are included deliberately: a canon edit during an in-flight review invalidates the old verdict rather than leaving ambiguity.
 
 ### 2.3 Review artifact integrity
 
-The review artifact cannot hash itself before its own verdict is written. Therefore acceptance is commit-bound:
+The review artifact cannot hash itself before its own verdict is written, and on repeat passes the same path is both prior input and new output. Therefore every review pass is commit-bound and prior-review input is revision-aware:
 
-- the review pass ends only after `chapters/reviews/<slug>.md` is committed;
-- the reviewer/session must record the acceptance commit SHA in a durable Issue comment using exactly `REVIEW-ACCEPTANCE artifact=chapters/reviews/<slug>.md sha=<full-sha>`; a final handoff may duplicate it but is not sufficient by itself; a hash inside the artifact cannot prove post-verdict immutability;
+- every review pass — both `возврат` and `принята` — ends only after `chapters/reviews/<slug>.md` is committed;
+- after every pass the reviewer/session records a durable Issue comment using exactly `REVIEW-PASS artifact=chapters/reviews/<slug>.md pass=<n> verdict=<возврат|принята> sha=<full-sha>`;
+- if the verdict is `принята`, the same comment or a follow-up comment must also contain exactly `REVIEW-ACCEPTANCE artifact=chapters/reviews/<slug>.md sha=<full-sha>`; a final handoff may duplicate these lines but is not sufficient by itself;
+- for pass 1 the input manifest uses `PREVIOUS_REVIEW_NONE`;
+- for pass N>1 the reviewer takes the prior pass SHA from the latest earlier `REVIEW-PASS` comment, verifies `git log -1 --format=%H -- chapters/reviews/<slug>.md` equals that SHA before starting the new pass, computes `previous_bytes = git show <prior-sha>:chapters/reviews/<slug>.md`, and records `PREVIOUS_REVIEW commit=<prior-sha> sha256=<sha256-of-previous_bytes>` in the manifest;
+- if an undocumented commit or working-tree edit touched the review file after the prior pass, the reviewer stops with `NEEDS DECISION` instead of silently absorbing it;
+- the mutable current review file is never used as the hash source for the prior-review input;
 - the canon keeper verifies before writing the passport:
 
 ```bash
@@ -267,7 +280,7 @@ git log -1 --format=%H -- chapters/reviews/<slug>.md   # must equal the external
 
 - the externally recorded acceptance commit must be the latest commit touching that review file;
 - the current review file must be clean and byte-identical to the accepted artifact at that commit;
-- the canon keeper reruns the input fingerprint command and compares all hashes with the verdict manifest;
+- the canon keeper recomputes ordinary file inputs from the working tree and any `PREVIOUS_REVIEW` input from its recorded git commit, then compares all hashes with the verdict manifest;
 - any mismatch means stop and request re-review.
 
 ### 2.4 Finding IDs in book reviews
@@ -279,6 +292,8 @@ Book review tables adopt stable finding IDs:
 |---|---|---|---|---|---|
 | r1-F01 | new/resolved/unresolved/regressed | ... | ... | ... | ... |
 ```
+
+The English tokens in this column are machine-readable defect metadata only. They do not replace the existing Russian artifact statuses (`черновик`, `на аудите`, `сдана`, `открыт`, `закрыт`) or verdicts (`возврат`, `принята`).
 
 Rules mirror Stage 1:
 
@@ -415,7 +430,7 @@ The implementation must include executable tests with names equivalent to `test_
 
 Additional pass conditions:
 
-- the six-case lock matrix above passes in a temp directory outside any repo;
+- the seven-row lock matrix above passes in a temp directory outside any repo;
 - the smoke invocation proves the outside-repo lock root contract;
 - no production deploy path depends on the lock;
 - live-system protocol changes are docs-only unless separately approved;
