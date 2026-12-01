@@ -3,24 +3,24 @@
 Coordination issue: https://github.com/Mkiv001-1/github-projects-workflow/issues/19
 Source reviewed: https://github.com/gorodchikov/prorab at `f1419cb242b2d10c61ccfdeb63ecd29b4607e513` (`0.3.1`, MIT)
 Date: 2026-12-01
-Current revision: r2, after skeptic r1 (`NEEDS REWORK`)
+Current revision: r3, after skeptic r2 (`NEEDS REWORK`)
 
 ## Decision
 
 Adopt selected Prorab enforcement mechanisms into the existing GitHub/repo-centric workflow. Do **not** replace the current system with Prorab's parallel file workspace, dashboard, AUTO mode, or owner-relay coordination model.
 
-The useful increment is narrower than the full Prorab method: stronger evidence binding, explicit decision gates, deterministic round escalation, and carefully evaluated safety tooling. Anything that duplicates GitHub Issues/Projects or creates a second drifting status channel is rejected or deferred.
+The useful increment is narrower than the full Prorab method: stronger evidence binding, explicit decision gates, deterministic round escalation, and carefully evaluated safety tooling. Anything that duplicates GitHub Issues/Projects, contaminates product artifacts with process state, or creates a second drifting status channel is rejected or deferred.
 
-## Skeptic r1 disposition
+## Skeptic r2 disposition
 
-Skeptic r1 correctly identified six structural weaknesses in the first draft. This revision makes the following corrections:
+Skeptic r2 showed that the r2 draft still contained unenforceable or harmful mechanisms. This revision makes these structural corrections:
 
-1. Board-status handling is now explicit for projects whose Status field lacks `In review` or `Blocked`.
-2. Hash/commit binding is deterministic rather than subjective.
-3. A generic canonical completion signal is deferred; only artifact-local role signals are considered for `book_global`, where the next role is an actual consumer.
-4. Round-cap semantics are unified around repeated unresolved findings, not raw round count alone.
-5. Ownership, versioning, licensing, lock rollout, and bypass limitations are explicit.
-6. Verification bullets are converted into reproducible commands or observable pass/fail conditions.
+1. **No missing-status emulation.** Instead of a weak fallback, full project Status support becomes a precondition. A board that lacks required statuses must be migrated explicitly or the workflow command fails loudly.
+2. **No process footer in publishable prose.** `chapters/<slug>.md` remains a book artifact. Operational state stays in the existing ledger/review/audit headers and GitHub Issue/card state.
+3. **Review fingerprints cover the real input closure**, including canon inputs, conditional audits, prior review, and exact reference files used for quote checking.
+4. **Finding IDs are part of the review format**, so repeated unresolved findings can be counted without prose guessing.
+5. **Test-lock verification becomes executable**, with an explicit outside-repo lock root and a stale-lock runbook.
+6. **Versioning defaults are fixed**: reference canonical shared scripts by default; vendor only for explicit self-contained/pinning needs.
 
 ## What is already covered locally and must not be duplicated
 
@@ -37,67 +37,88 @@ Skeptic r1 correctly identified six structural weaknesses in the first draft. Th
 |---|---|---:|---|
 | Canonical workflow skills and `ghp.py` | `C:\git\github-projects-workflow` | yes | normal Issue + review |
 | Project-local prompts/rules | each product repo | yes | project Issue + local policy |
-| Shared reusable scripts | `C:\git\github-projects-workflow\scripts` | yes | canonical Issue; projects reference or consciously vendor a version |
+| Shared reusable scripts | `C:\git\github-projects-workflow\scripts` | yes | canonical Issue; projects reference canonical scripts by default |
 | User-level `%APPDATA%\devin\AGENTS.md` | operator/user config | no | separate operator decision; never edited as a side effect of a repo task |
 | Imported Prorab code/text | destination repo | yes | MIT copyright + permission notice retained, source URL and commit recorded |
+
+Default versioning rule: projects **reference** canonical shared scripts on this workstation. Vendoring a copy into a product repo is allowed only when that repo must be self-contained or must pin a specific implementation; the vendored copy records source repo, source commit, and reason.
 
 ## Adoption principles
 
 1. **Small stages, separate issues.** No cross-repo mega-change.
 2. **No duplicate source of truth.** Board Status remains the WIP signal; the Issue body checklist remains the phase checklist; comments remain history.
-3. **Evidence must be bound to a concrete input.** A review or acceptance names the exact commit or per-file sha256 set it covers; later edits invalidate it by rule, not by judgment.
+3. **Evidence must be bound to a concrete input.** A review or acceptance names the exact commit or deterministic input fingerprint it covers; later edits invalidate it by rule, not by judgment.
 4. **Decision points are explicit.** Agents stop at `NEEDS DECISION` instead of improvising outside scope.
 5. **Round limits force escalation.** Repeated unresolved findings become a human decision, not endless polishing.
 6. **Tools are coordination aids, not security boundaries.** A lock or prompt that can be bypassed must not be described as enforcement against non-participating processes.
+7. **Product artifacts stay clean.** Publishable text, application code, and user-facing docs do not carry operational process footers unless that metadata is already part of the artifact's defined format.
 
 ## Stage 1 — canonical workflow hardening
 
 Target repo: `C:\git\github-projects-workflow`
-Proposed issue: `workflow: evidence-bound review, decision gates, and status fallback`
-Likely files: `skills/github-projects-workflow/SKILL.md`, `skills/pass-to-skeptic/SKILL.md`, `scripts/ghp.py`, focused tests in `tests/`, possibly a short `README.md` summary.
+Proposed issue: `workflow: evidence-bound review, decision gates, and status precondition`
+Likely files: `skills/github-projects-workflow/SKILL.md`, `skills/pass-to-skeptic/SKILL.md`, `scripts/ghp.py` only for diagnostics/error clarity, `scripts/review_fingerprint.py` or similarly named helper, focused tests in `tests/`, possibly a short `README.md` summary.
 
-### 1.1 Board-status compatibility
+### 1.1 Status precondition, not fallback
 
-Observed fact: project #7 currently exposes only `Todo`, `In Progress`, and `Done`; `ghp review 19` fails because no `In review`/`Review` option exists. The first implementation must not assume all project boards have the full canonical status set.
+Observed fact: project #7 currently exposes only `Todo`, `In Progress`, and `Done`; `ghp review 19` fails because no `In review`/`Review` option exists.
 
-Adopt this deterministic fallback in `ghp.py` convenience verbs:
+Do **not** emulate missing board statuses through comments, labels, or loosely defined fallbacks. Such emulation creates a second state channel and still leaves the board misleading. Instead:
 
-- `ghp review <issue>`:
-  - if `In review` or `Review` exists, set it as today;
-  - otherwise leave board Status unchanged, print a clear warning that the review gate must be represented in the Issue body checklist/comment, and exit 0.
-- `ghp block <issue>`:
-  - if `Blocked` exists, set it as today;
-  - otherwise try `Todo` as the non-active fallback, print a clear warning, and exit 0;
-  - if neither exists, leave Status unchanged, print a warning, and exit 0.
-- Direct `ghp status <issue> <name>` still fails when `<name>` does not exist. The fallback is only for workflow verbs where the canonical process defines a degradation path.
-- The fallback is a compatibility path, not a claim that board schema migration is unnecessary. A separate operator decision may add missing status options to project boards; this plan does not require that migration.
+- `In Progress`, `In review`/`Review`, `Blocked`, and `Done` are required for the full canonical workflow;
+- `ghp review`/`ghp block` continue to fail loudly if the target status is absent;
+- `ghp rounds --escalate` may keep its current best-effort warning path, but the warning must say explicitly that board escalation failed and only the comment/evidence part succeeded;
+- implementation in a repo starts with a board preflight: inspect the project Status options and reconcile them before relying on the full lifecycle.
 
-Required test cases:
+Board migration runbook when a project lacks required options:
 
-- review with existing `In review` sets it;
-- review without `In review` leaves Status unchanged, warns, exits 0;
-- block with existing `Blocked` sets it;
-- block without `Blocked` but with `Todo` sets `Todo`, warns, exits 0;
-- direct status set to a missing option remains an error.
+1. Query current Status options and preserve the exact existing set/order.
+2. Prepare the merged target set by appending only missing canonical options; never overwrite with a partial list.
+3. Show the operator the before/after option list and get explicit approval, because `updateProjectV2Field` replaces the full single-select option list.
+4. Apply the migration through the GitHub API or manually in the UI.
+5. Verify with `gh project field-list` / `ghp fields` before continuing.
+6. Record the migration in the implementation issue.
 
-### 1.2 Evidence-bound review
+This precondition is deliberately stricter than r2's fallback proposal: it avoids false confidence and does not require `ghp.py` to maintain a parallel state machine.
 
-Extend `pass-to-skeptic` and review documentation with exact input binding.
+### 1.2 Evidence-bound review packet
 
-For committed code review:
+Implement a canonical review packet format. For committed code review it must contain:
 
-- the review packet names `base_sha`, `head_sha`, branch, and touched files;
-- the reviewer covers `git diff <base>...<head>`;
-- the working tree must be clean for touched paths at handoff;
+```text
+VALID FOR:
+base_sha: <full sha>
+head_sha: <full sha>
+branch: <branch>
+touched_files:
+- <repo-relative-posix-path>
+clean_check: git status --porcelain -- <touched_files> => EMPTY
+diff_sha256: <sha256 of normalized diff bytes>
+```
+
+Rules:
+
+- the reviewer covers exactly `git diff <base>...<head>`;
+- paths are repo-relative and use `/` regardless of Windows, Git Bash, or WSL spelling;
 - any new commit, rebase, or working-tree edit to a touched path invalidates the verdict;
-- a verdict must include `VALID FOR: <base>..<head>` or it is incomplete.
+- a verdict without `VALID FOR` is incomplete.
 
-For uncommitted or text-artifact review:
+For uncommitted or text-artifact review, the packet uses deterministic per-file hashes instead of a commit range:
 
-- the packet names every input artifact explicitly;
-- each artifact carries a sha256 line produced by a helper or equivalent command;
-- adding, removing, renaming, or editing any artifact in scope invalidates the verdict;
-- there is no subjective “small edit” exception. If the diff is important enough to keep, it is important enough to re-review or explicitly scope out.
+```text
+INPUT FINGERPRINTS:
+sha256  <hex>  <repo-relative-posix-path>
+sha256  <hex>  <repo-relative-posix-path>
+ABSENT  <repo-relative-posix-path>  # only for explicitly conditional inputs
+```
+
+Required normalization rules:
+
+- paths are resolved against the repo root and emitted as sorted repo-relative POSIX paths;
+- file bytes are hashed exactly as stored;
+- missing required files are an error, not an `ABSENT` line;
+- `ABSENT` is allowed only for inputs declared conditional by the workflow;
+- “equivalent command” is not acceptable once a helper exists; use the helper so output is stable across Windows/Git Bash/WSL.
 
 ### 1.3 `NEEDS DECISION` outcome
 
@@ -113,31 +134,41 @@ NEEDS DECISION:
 
 Workflow mapping:
 
-- use `ghp block` where supported or its deterministic fallback;
+- use `ghp block` where the board precondition is satisfied;
 - record the decision request in the Issue body checklist and/or comment;
 - do not continue in the ambiguous direction;
 - do not create a new board status just for this outcome.
 
-### 1.4 Round-cap semantics
+### 1.4 Finding IDs and round-cap semantics
 
-Unify the existing caps and the Prorab-inspired escalation rule:
+Every adversarial review verdict that can cause rework must contain a finding table:
 
-- self-heal cap remains **3 fix attempts per failure**;
-- overall skeptic/review round cap remains **6** unless project policy says otherwise;
-- a repeated unresolved finding is counted by a stable finding ID or fingerprint assigned in the review verdict, not by prose similarity;
+```markdown
+| finding_id | status | severity | summary |
+|---|---|---|---|
+| r2-F01 | new | blocker | <one line> |
+```
+
+Rules:
+
+- finding IDs are assigned by the reviewer as `r<review-round>-F<serial>`;
+- the next reviewer carries forward every unresolved prior finding and marks it `resolved`, `unresolved`, or `regressed`;
+- newly discovered findings receive new IDs in the current round;
+- a finding is “repeated unresolved” only when the same finding ID is still `unresolved` after a rework pass;
 - if the same finding ID remains unresolved after **2 rework attempts**, the next state is `NEEDS DECISION` rather than another silent retry;
-- genuinely new findings do not reset the total round count, but they also do not count as repeats of an old finding;
+- genuinely new findings do not count as repeats of an old finding, but the review round itself still counts toward the raw outer cap;
+- the raw `ghp rounds` count remains an outer informational/backstop cap of **6** review rounds; it is not the semantic repeated-finding counter;
 - the owner may grant a dated extension in an Issue comment; otherwise the cap is not bypassed.
 
 ### 1.5 Protected process files
 
 Clarify that canonical skills, hooks, gates, reviewer prompts, and project role definitions are changed only through their own tracked task, not as incidental edits inside feature work.
 
-### 1.6 Canonical completion signal — deferred
+### 1.6 Canonical completion signal — rejected for now
 
-Do **not** adopt a generic Prorab-style completion signal in the canonical workflow yet. It currently has no distinct consumer beyond the Issue body checklist, board Status, and verification comments, so it would create duplication and drift.
+Do **not** adopt a generic Prorab-style completion signal in the canonical workflow. It currently has no distinct consumer beyond the Issue body checklist, board Status, and verification comments, so it would create duplication and drift.
 
-Reconsider only if a concrete consumer is implemented, such as `ghp` validating a machine-readable final comment. The `book_global` artifact-local signal in Stage 2 is narrower and has an actual consumer: the next role.
+Reconsider only if a concrete consumer is implemented, such as `ghp` validating a machine-readable final comment. The `book_global` stage below also does not put such signals into publishable prose.
 
 ### Stage 1 verification
 
@@ -147,78 +178,115 @@ Exact checks:
 python -m pytest tests -q
 python -m pytest tests/test_ghp_status.py -q
 python scripts/ghp.py --help >/dev/null
+python scripts/review_fingerprint.py --help >/dev/null
 git diff --check
 ```
 
 Pass conditions:
 
 - all tests pass;
-- new fallback tests cover the four compatibility cases listed above;
-- no direct-status missing-option error is removed;
-- docs do not claim that fallback statuses are enforcement.
+- missing statuses still fail loudly rather than silently emulating a gate;
+- fingerprint helper tests cover path normalization, sorted output, missing required files, and conditional `ABSENT` inputs;
+- docs do not claim that comments/labels are a substitute for missing board statuses.
 
 ## Stage 2 — `book_global` conveyor hardening
 
 Target repo: `C:\git\book_global`
-Proposed issue: `conveyor: artifact-local role signals and deterministic review fingerprints`
-Likely files: `prompts/write_chapter.md`, `prompts/roles/roster.md`, `prompts/roles/reviewer.md`, `prompts/roles/canon_keeper.md`, possibly `system_prompt.md` where it duplicates the same operational instructions, plus a small helper such as `scripts/hash_files.py`.
+Proposed issue: `conveyor: deterministic review fingerprints and finding IDs`
+Likely files: `prompts/write_chapter.md`, `prompts/roles/roster.md`, `prompts/roles/reviewer.md`, `prompts/roles/canon_keeper.md`, possibly `system_prompt.md` where it duplicates the same operational instructions. A hash helper may be referenced from `github-projects-workflow` or vendored with source/version noted.
 
-### 2.1 Artifact-local role completion signal
+### 2.1 No footer in publishable chapter prose
 
-Add a compact footer to the artifact produced by a role, not as a separate tracker and not as a replacement for the board:
+Do not add operational footers or process metadata to `chapters/<slug>.md`.
 
-```text
-РОЛЬ: <role>
-СТАТУС: DONE | STOPPED | NEEDS DECISION | FAILED | READY-FOR-CHECK
-ВХОД: <input files>
-АРТЕФАКТ: <this output file>
-СЛЕДУЮЩАЯ РОЛЬ: <role or none>
-ТРЕБУЕТСЯ РЕШЕНИЕ: <none | options + recommendation>
-```
+Instead:
 
-Rules:
+- ledger status remains in `chapters/ledgers/<slug>.md` header;
+- review status and verdict remain in `chapters/reviews/<slug>.md` header;
+- audit verdicts remain in `chapters/audits/*.md`;
+- card/board state remains in GitHub;
+- an author's session response or Issue comment may summarize handoff, but it is not authoritative over artifact status.
 
-- the footer lives inside the artifact it describes;
-- the next role is the consumer;
-- it is not copied into a parallel dashboard or used as a second source of task status;
-- if the artifact is edited after the footer, the footer is stale and must be regenerated by the responsible role.
+The existing Russian statuses and verdicts remain authoritative. No parallel English status taxonomy is introduced inside book artifacts.
 
-### 2.2 Deterministic review fingerprints
+### 2.2 Deterministic review input closure
 
-Implement or adopt a small helper, for example:
+The reviewer verdict must embed or reference a fingerprint manifest covering the complete input closure.
+
+Required content inputs:
+
+- `chapters/<slug>.md`
+- `chapters/ledgers/<slug>.md`
+- `chapters/STATE.md`
+
+Required canon inputs:
+
+- `AGENTS.md`
+- `prompts/write_chapter.md`
+- `prompts/style_guide.md`
+- `prompts/author_hierarchy.md`
+- `prompts/roles/roster.md`
+- `prompts/roles/reviewer.md`
+
+Conditional inputs:
+
+- `chapters/audits/<slug>_physics.md` when the ledger header requests physics audit;
+- `chapters/audits/<slug>_sources.md` when the ledger header requests source audit;
+- previous `chapters/reviews/<slug>.md` content for repeat passes;
+- exact `references/...` files used by the reviewer to verify direct quotations or contested attribution.
+
+Conditional-file rules:
+
+- if the ledger says an audit is `не требуется`, the manifest records `ABSENT` for that audit path and the verdict prose states the reason `not required`;
+- if the ledger says an audit is requested and the file is absent, the review cannot be accepted;
+- if no reference files were read for quote verification, the manifest records `REFERENCES: none`;
+- if reference files were read, each is fingerprinted explicitly.
+
+Any byte change in a required or included conditional input invalidates acceptance. Canon inputs are included deliberately: a canon edit during an in-flight review invalidates the old verdict rather than leaving ambiguity.
+
+### 2.3 Review artifact integrity
+
+The review artifact cannot hash itself before its own verdict is written. Therefore acceptance is commit-bound:
+
+- the review pass ends only after `chapters/reviews/<slug>.md` is committed;
+- the reviewer/session records the acceptance commit SHA outside the artifact in the Issue comment or final handoff for the card; a hash inside the artifact cannot prove post-verdict immutability;
+- the canon keeper verifies before writing the passport:
 
 ```bash
-python -X utf8 scripts/hash_files.py chapters/<slug>.md chapters/ledgers/<slug>.md chapters/STATE.md
+git status --porcelain -- chapters/reviews/<slug>.md    # must be empty
+git log -1 --format=%H -- chapters/reviews/<slug>.md   # must equal the externally recorded acceptance commit
 ```
 
-Output format is deterministic and reviewable:
+- the externally recorded acceptance commit must be the latest commit touching that review file;
+- the current review file must be clean and byte-identical to the accepted artifact at that commit;
+- the canon keeper reruns the input fingerprint command and compares all hashes with the verdict manifest;
+- any mismatch means stop and request re-review.
 
-```text
-sha256  <hex>  chapters/<slug>.md
-sha256  <hex>  chapters/ledgers/<slug>.md
-sha256  <hex>  chapters/STATE.md
+### 2.4 Finding IDs in book reviews
+
+Book review tables adopt stable finding IDs:
+
+```markdown
+| finding_id | Статус | Тест | Место | Дефект | Что исправить |
+|---|---|---|---|---|---|
+| r1-F01 | new/open/resolved/unresolved | ... | ... | ... | ... |
 ```
 
-Reviewer requirements:
+Rules mirror Stage 1:
 
-- the verdict embeds the exact fingerprint block for chapter, ledger, and `chapters/STATE.md` as read by the reviewer;
-- the verdict is valid only for that exact set of hashes;
-- chapter or ledger change after the verdict always invalidates acceptance;
-- `chapters/STATE.md` is also part of the fingerprint. Because project policy is one active conveyor card at a time, an independent `STATE.md` change before passport creation is abnormal and invalidates acceptance rather than triggering a judgment call;
-- the canon keeper reruns the same command before writing the passport. Any mismatch means stop and request re-review.
+- IDs are `r<review-pass>-F<serial>`;
+- unresolved IDs are carried forward into the next pass;
+- the same ID unresolved after 2 author rework passes triggers `NEEDS DECISION`;
+- new defects receive new IDs and do not masquerade as repeats;
+- the outer review-round cap remains a backstop, not the semantic repeat counter.
 
-### 2.3 Revision-round discipline
-
-- first and second reviewer return are normal author rework;
-- if the same finding ID remains unresolved after 2 rework attempts, stop with `NEEDS DECISION`;
-- after the third unresolved return overall, stop and ask for a human/canon decision rather than another automatic rewrite;
-- the owner/canon decision may explicitly reset or extend the round count with a date.
-
-### 2.4 `NEEDS DECISION` for epistemic or canon conflicts
+### 2.5 `NEEDS DECISION` for epistemic or canon conflicts
 
 Use `NEEDS DECISION` when the conflict is between canon, reviewer instructions, source hierarchy, or ambiguous epistemic status. The role does not resolve such conflicts by preferring whichever instruction is most recent in context.
 
-### 2.5 Protected canon files
+In the book board this maps to the existing `Blocked` status plus a concrete decision comment/checklist entry.
+
+### 2.6 Protected canon files
 
 Formalize that `AGENTS.md`, `prompts/style_guide.md`, `prompts/write_chapter.md`, `prompts/roles/*`, and `prompts/author_hierarchy.md` change only through type `Канон`.
 
@@ -227,19 +295,20 @@ Formalize that `AGENTS.md`, `prompts/style_guide.md`, `prompts/write_chapter.md`
 Exact checks:
 
 ```bash
-python -m py_compile scripts/lint_chapter.py scripts/chapter_context.py scripts/hash_files.py
+python -m py_compile scripts/lint_chapter.py scripts/chapter_context.py
 python -X utf8 scripts/lint_chapter.py --help >/dev/null
-python -X utf8 scripts/hash_files.py chapters/STATE.md
+python C:/git/github-projects-workflow/scripts/review_fingerprint.py --help >/dev/null
 git diff --check
 ```
 
 Positive/negative fingerprint dry run in a temp directory:
 
-1. copy a small fixture chapter/ledger/state trio outside the repo;
-2. compute fingerprints;
+1. copy a small fixture chapter/ledger/state/canon set outside the repo;
+2. compute the manifest;
 3. confirm identical rerun output;
 4. change one byte in the fixture chapter;
-5. confirm the fingerprint block differs and the simulated passport gate rejects it.
+5. confirm the manifest differs and the simulated passport gate rejects it;
+6. repeat once with a canon file changed instead of the chapter.
 
 Repository hygiene pass condition: only intended prompt/script files are staged; existing untracked `references/` material is not staged.
 
@@ -257,7 +326,7 @@ If code or substantial structure is copied, the destination must retain the MIT 
 
 Lock design constraints for this workstation:
 
-- lock root is outside every repository, preferably `%LOCALAPPDATA%\agent-test-locks` with an `AGENT_TEST_LOCKDIR` override;
+- lock root is outside every repository: `%LOCALAPPDATA%\agent-test-locks` by default, with `AGENT_TEST_LOCKDIR` override;
 - a repo/project subdirectory is used by default so unrelated repos do not serialize unnecessarily;
 - no lock directory is created in a repository root;
 - initial rollout is opt-in for agent-run test suites in one repo (`opencart3`) only;
@@ -265,20 +334,42 @@ Lock design constraints for this workstation:
 - bypass risk is explicit: if a session or human runs tests outside the lock, the lock cannot guarantee isolation. If such a bypass causes a collision, rollout stops and the process is reconsidered;
 - kill switch: remove wrapper references from prompts/docs; the script itself must not be required for normal human test runs.
 
-Minimum test matrix before any adoption reference:
+Smoke command must prove the outside-repo contract, for example:
 
-1. two concurrent invocations: exactly one holds the first lock slot;
-2. stale lock with dead owner: recovered according to the timeout rule;
-3. `-MaxMin` timeout: command is stopped and lock released;
-4. Git Bash invocation does not produce the known `cmd /c` false-green path problem;
-5. Ctrl+C or simulated termination releases or expires the lock;
-6. parallel pytest smoke runs do not share mutable temp/port state unless `-Slots` explicitly allows it.
+```powershell
+$env:AGENT_TEST_LOCKDIR = Join-Path $env:LOCALAPPDATA 'agent-test-locks\smoke'
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests-lock.ps1 -Who smoke -- python -c "print('lock-ok')"
+```
+
+Expected result: exit 0 and stdout contains `lock-ok`; the lock root is the override above, not any repo directory.
+
+Executable test matrix before any adoption reference:
+
+| case | harness shape | expected |
+|---|---|---|
+| concurrent acquisition | two PowerShell wrapper processes started together | exactly one holder per slot; loser waits or fails according to design |
+| stale lock | fixture owner heartbeat older than threshold with dead PID | wrapper recovers and exits 0 for the inner command |
+| timeout | inner `python -c "import time; time.sleep(60)"` with short `-MaxMin` | wrapper returns the defined timeout code and releases lock |
+| Git Bash invocation | invoke through Git Bash using `cmd //c` pattern where needed | no false-green empty `cmd /c` run |
+| interrupt | terminate wrapper process in a controlled fixture | lock is released or becomes recoverable by heartbeat expiry |
+| slots | `-Slots 2` with two isolated commands | both run; third waits |
+
+The matrix must be executable through a test harness or documented script, not prose-only. Expected exit codes must match the implemented contract; if Prorab-compatible codes are retained, timeout is 124, bad parameters 2, command-not-found 127, Ctrl+C 130, and lock-loss 75.
+
+Stale-lock operator runbook:
+
+1. Do not delete the lock immediately.
+2. Read `owner.txt`/heartbeat metadata: who, PID, command line, start time, last heartbeat.
+3. Check whether that exact PID and start time are still alive.
+4. If alive, stop and escalate; do not kill another session's process by name.
+5. If dead/stale beyond the implemented threshold, let the wrapper recovery path handle it.
+6. Manual deletion is only an operator action after the exact PID/start-time check, and it must be recorded in the relevant issue.
 
 ### 3.2 Targeted live-system protocol
 
 Import only clauses tied to known local failure modes or existing production rules:
 
-- **Rollback path first** — applies to production deployment/config changes; tied to the existing `server` post-receive deployment model.
+- **Rollback path first** — for OpenCart production the default rollback artifact is a revert/fix commit pushed through `git push server main` plus the existing post-deploy smoke checks. If a change is outside git deploy or mutates data, the task must name the concrete restore path before execution.
 - **One change at a time** — tied to F-013/F-014 style failures where coupled config/network changes are hard to diagnose.
 - **Verify from a fresh vantage point** — tied to F-014: a service answering locally is not evidence that nginx/docker/public network paths reach it.
 - **Public smoke must test the changed route end-to-end** — tied to F-013: `docker compose up` success did not apply a bind-mounted nginx config.
@@ -305,14 +396,18 @@ Extend existing verification language so review claims are evidence-bound:
 Exact checks before adoption references are added:
 
 ```powershell
+$env:AGENT_TEST_LOCKDIR = Join-Path $env:LOCALAPPDATA 'agent-test-locks\smoke'
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests-lock.ps1 -Who smoke -- python -c "print('lock-ok')"
 python -m pytest tests -q
 git diff --check
 ```
 
+The implementation must include executable tests with names equivalent to `test_concurrent_acquisition`, `test_stale_lock_recovery`, `test_timeout_releases_lock`, `test_git_bash_invocation`, `test_interrupt_recovery`, and `test_slots_two`.
+
 Additional pass conditions:
 
 - the six-case lock matrix above passes in a temp directory outside any repo;
+- the smoke invocation proves the outside-repo lock root contract;
 - no production deploy path depends on the lock;
 - live-system protocol changes are docs-only unless separately approved;
 - OpenCart post-deploy checks remain unchanged and passing.
@@ -335,19 +430,20 @@ Candidates for later only if Stages 1–3 show real value:
 - No wholesale copy of Prorab templates.
 - No weakening of existing human approval, deploy, secrets, or failure-journal rules.
 - No user-level config edits as hidden side effects of repo tasks.
+- No operational metadata footer inside publishable `book_global` chapter prose.
 
 ## Proposed implementation order
 
-1. Stage 1 canonical workflow hardening — low risk, benefits all repos, but includes a small tested `ghp.py` fallback behavior change.
+1. Stage 1 canonical workflow hardening — low risk, benefits all repos. Includes fingerprint helper and explicit status-precondition documentation/verification.
 2. Stage 2 `book_global` conveyor hardening — high value for text pipeline, low production risk.
 3. Stage 3 coding-repo execution safety — higher operational risk; split lock-port and live-system docs if needed.
 4. Stage 4 evaluation — only after measurable use of Stages 1–3.
 
 ## Remaining skeptic questions for implementation reviews
 
-- Does the chosen board fallback behave correctly on every project-local Status set?
+- Does the board precondition migration preserve existing Status options without data loss?
 - Does the fingerprint helper produce stable output across Windows/Git Bash/WSL path spellings?
-- Are finding IDs/fingerprints assigned consistently enough for round-cap counting?
+- Are finding IDs carried forward consistently enough for repeated-finding escalation?
 - Does the test lock reduce real collisions without creating stale-lock outages?
 - Which clauses still fail the test “would this have prevented a known local failure class?”
 
