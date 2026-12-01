@@ -10,7 +10,7 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "review_fingerprin
 def run_fp(*args, cwd=None):
     return subprocess.run(
         [sys.executable, str(SCRIPT), *map(str, args)],
-        cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
     )
 
 
@@ -115,6 +115,22 @@ def git(root, *args):
                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
+def git_out(root, *args):
+    return subprocess.run(["git", *args], cwd=root, check=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True).stdout.strip()
+
+
+def init_git_repo_with_review(root):
+    git(root, "init")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "user.name", "Test")
+    (root / "review.md").write_bytes(b"pass one\n")
+    git(root, "add", "review.md")
+    git(root, "commit", "-m", "pass one")
+    return git_out(root, "rev-parse", "HEAD")
+
+
 def test_previous_review_hashes_bytes_at_recorded_commit(tmp_path):
     root = make_repo(tmp_path)
     git(root, "init")
@@ -156,6 +172,83 @@ def test_previous_review_rejects_mutable_or_short_revision(tmp_path):
         r = run_fp("--repo", root, "--previous-review", "review.md", rev)
         assert r.returncode == 2
         assert "full lowercase 40/64-char hex SHA" in r.stderr
+
+
+def test_previous_review_rejects_noncommit_object_ids(tmp_path):
+    root = make_repo(tmp_path)
+    commit = init_git_repo_with_review(root)
+    tree = git_out(root, "rev-parse", "HEAD^{tree}")
+    blob = git_out(root, "rev-parse", "HEAD:review.md")
+    git(root, "tag", "-a", "v1", "-m", "tag")
+    tag = git_out(root, "rev-parse", "v1")
+    missing = "0" * len(commit)
+
+    for object_id in (tree, blob, tag, missing):
+        r = run_fp("--repo", root, "--previous-review", "review.md", object_id)
+        assert r.returncode == 2
+        assert "commit" in r.stderr
+
+
+def test_previous_review_rejects_directory_at_commit(tmp_path):
+    root = make_repo(tmp_path)
+    init_git_repo_with_review(root)
+    (root / "docs").mkdir()
+    (root / "docs" / "x.md").write_bytes(b"x")
+    git(root, "add", "docs/x.md")
+    git(root, "commit", "-m", "add docs")
+    commit = git_out(root, "rev-parse", "HEAD")
+
+    r = run_fp("--repo", root, "--previous-review", "docs", commit)
+
+    assert r.returncode == 2
+    assert "not a regular file blob" in r.stderr
+
+
+def test_previous_review_rejects_symlink_and_submodule_modes(tmp_path):
+    root = make_repo(tmp_path)
+    commit = init_git_repo_with_review(root)
+    blob = git_out(root, "rev-parse", "HEAD:review.md")
+    git(root, "update-index", "--add", "--cacheinfo", f"120000,{blob},link.md")
+    git(root, "commit", "-m", "add symlink entry")
+    symlink_commit = git_out(root, "rev-parse", "HEAD")
+
+    r = run_fp("--repo", root, "--previous-review", "link.md", symlink_commit)
+    assert r.returncode == 2
+    assert "not a regular file blob" in r.stderr
+
+    git(root, "update-index", "--add", "--cacheinfo", f"160000,{commit},submodule")
+    git(root, "commit", "-m", "add submodule entry")
+    submodule_commit = git_out(root, "rev-parse", "HEAD")
+
+    r = run_fp("--repo", root, "--previous-review", "submodule", submodule_commit)
+    assert r.returncode == 2
+    assert "not a regular file blob" in r.stderr
+
+
+def test_non_ascii_path_output_is_utf8(tmp_path):
+    root = make_repo(tmp_path)
+    target = root / "глава.md"
+    data = "привет\n".encode("utf-8")
+    target.write_bytes(data)
+    raw = subprocess.run(
+        [sys.executable, str(SCRIPT), "--repo", str(root), "--file", "глава.md"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    assert raw.returncode == 0, raw.stderr.decode("utf-8", "replace")
+    expected = f"sha256       {sha(data)}  глава.md\n".encode("utf-8")
+    assert expected in raw.stdout
+
+
+def test_wsl_mnt_repo_root_spelling_normalizes_on_windows(tmp_path):
+    if os.name != "nt":
+        return
+    root = make_repo(tmp_path)
+    (root / "x.md").write_bytes(b"x")
+    win = str(root).replace("\\", "/")
+    mnt = "/mnt/" + win[0].lower() + win[2:]
+    r = run_fp("--repo", mnt, "--file", "x.md")
+    assert r.returncode == 0, r.stderr
+    assert f"sha256       {sha(b'x')}  x.md" in r.stdout
 
 
 def test_absolute_windows_path_normalizes_to_repo_relative(tmp_path):

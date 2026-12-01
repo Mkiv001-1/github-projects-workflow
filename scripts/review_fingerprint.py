@@ -25,7 +25,8 @@ def _translate_mnt_path(raw):
 
 
 def repo_root(path):
-    root = Path(path).resolve()
+    raw = _translate_mnt_path(str(path))
+    root = Path(raw).resolve()
     if not root.is_dir():
         raise ValueError(f"repo root is not a directory: {path}")
     return root
@@ -55,15 +56,48 @@ def hash_file(path):
     return sha256_bytes(path.read_bytes())
 
 
-def git_object_bytes(root, commit, rel_path):
-    spec = f"{commit}:{rel_path}"
-    r = subprocess.run(
-        ["git", "show", spec],
+def git_run(root, *args):
+    return subprocess.run(
+        ["git", *args],
         cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
+
+
+def git_error(prefix, result):
+    detail = result.stderr.decode("utf-8", "replace").strip()
+    return ValueError(f"{prefix}: {detail}")
+
+
+def validate_commit_sha(root, commit):
+    r = git_run(root, "rev-parse", "--verify", f"{commit}^{{commit}}")
     if r.returncode != 0:
-        raise ValueError(f"git show failed for {spec}: {r.stderr.decode('utf-8', 'replace').strip()}")
-    return r.stdout
+        raise git_error(f"not a commit object: {commit}", r)
+    resolved = r.stdout.decode("ascii", "replace").strip()
+    if resolved != commit:
+        raise ValueError(f"object is not itself a commit SHA: {commit} resolves to {resolved}")
+    return commit
+
+
+def git_regular_blob_bytes(root, commit, rel_path):
+    r = git_run(root, "ls-tree", "-z", commit, "--", rel_path)
+    if r.returncode != 0:
+        raise git_error(f"git ls-tree failed for {commit}:{rel_path}", r)
+    record = r.stdout.split(b"\0", 1)[0]
+    if not record:
+        raise ValueError(f"path missing at commit: {rel_path}")
+    try:
+        meta, encoded_path = record.split(b"\t", 1)
+        mode, obj_type, object_id = meta.decode("ascii").split()
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError(f"cannot parse git ls-tree record for {rel_path}") from exc
+    if encoded_path != rel_path.encode("utf-8"):
+        raise ValueError(f"git ls-tree path mismatch for {rel_path}")
+    if obj_type != "blob" or mode not in {"100644", "100755"}:
+        raise ValueError(f"path at commit is not a regular file blob: {rel_path}")
+    blob = git_run(root, "cat-file", "blob", object_id)
+    if blob.returncode != 0:
+        raise git_error(f"git cat-file failed for {rel_path}", blob)
+    return blob.stdout
 
 
 def collect(args):
@@ -112,8 +146,9 @@ def collect(args):
         try:
             if not FULL_SHA_RE.fullmatch(commit):
                 raise ValueError(f"--previous-review commit must be a full lowercase 40/64-char hex SHA: {commit}")
+            validate_commit_sha(root, commit)
             _, rel = normalize_repo_path(root, raw_path)
-            data = git_object_bytes(root, commit, rel)
+            data = git_regular_blob_bytes(root, commit, rel)
             previous = ("PREVIOUS_REVIEW", commit, sha256_bytes(data))
         except ValueError as exc:
             errors.append(str(exc))
@@ -155,7 +190,7 @@ def build_parser():
     p.add_argument("--file", action="append", help="required file input; missing file is an error")
     p.add_argument("--optional", action="append", help="conditional file input; missing file renders ABSENT")
     p.add_argument("--not-required", action="append", help="conditional non-required file; missing file renders NOT_REQUIRED, existing file is hashed")
-    p.add_argument("--previous-review", nargs=2, metavar=("PATH", "COMMIT"), help="hash PATH as of COMMIT using git show")
+    p.add_argument("--previous-review", nargs=2, metavar=("PATH", "COMMIT"), help="hash regular-file blob PATH as of immutable COMMIT")
     p.add_argument("--previous-review-none", action="store_true", help="record PREVIOUS_REVIEW_NONE")
     p.add_argument("--references-none", action="store_true", help="record REFERENCES_NONE")
     p.add_argument("--glossary-none", action="store_true", help="record GLOSSARY_NONE")
@@ -163,6 +198,9 @@ def build_parser():
 
 
 def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+        sys.stderr.reconfigure(encoding="utf-8", newline="\n")
     args = build_parser().parse_args(argv)
     try:
         _, entries, sentinels, errors = collect(args)

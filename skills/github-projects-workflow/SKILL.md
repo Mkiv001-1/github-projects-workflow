@@ -232,7 +232,7 @@ REFERENCES_NONE
 GLOSSARY_NONE
 ```
 
-Required missing files are errors. Conditional missing files use exact `ABSENT`/`NOT_REQUIRED` grammar; sentinels are machine-compared lines, not prose. Whitespace is significant because comparison is exact line comparison of helper-generated output. `--previous-review` accepts only a full lowercase 40/64-character hex commit SHA; mutable refs such as `HEAD` or branch names are rejected. Не заменять helper «эквивалентной командой», если helper доступен.
+Required missing files are errors. Conditional missing files use exact `ABSENT`/`NOT_REQUIRED` grammar; sentinels are machine-compared lines, not prose. Manifest output is UTF-8 with LF line endings; whitespace is significant because comparison is exact line comparison of helper-generated output. `--previous-review` accepts only a full lowercase 40/64-character hex commit SHA that is itself a commit object; mutable refs such as `HEAD` or branch names are rejected, and the target path at that commit must be a regular file blob. Не заменять helper «эквивалентной командой», если helper доступен.
 
 ## Phase 5: VERDICT / CLOSE
 

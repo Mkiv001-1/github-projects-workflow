@@ -118,7 +118,7 @@ REFERENCES_NONE
 GLOSSARY_NONE
 ```
 
-`REFERENCES_NONE`, `GLOSSARY_NONE`, `PREVIOUS_REVIEW`, and `PREVIOUS_REVIEW_NONE` are machine-compared sentinel/input lines, not prose. At most one line from each sentinel family may appear; if the corresponding input set is non-empty, use normal `sha256` lines (or `PREVIOUS_REVIEW` for the prior review input) instead of the `*_NONE` sentinel. Whitespace in emitted lines is significant because comparison is exact line comparison of helper-generated output; do not hand-align or reformat the manifest.
+`REFERENCES_NONE`, `GLOSSARY_NONE`, `PREVIOUS_REVIEW`, and `PREVIOUS_REVIEW_NONE` are machine-compared sentinel/input lines, not prose. At most one line from each sentinel family may appear; if the corresponding input set is non-empty, use normal `sha256` lines (or `PREVIOUS_REVIEW` for the prior review input) instead of the `*_NONE` sentinel. Manifest output is UTF-8 with LF line endings. Whitespace in emitted lines is significant because comparison is exact line comparison of helper-generated output; do not hand-align or reformat the manifest.
 
 Required normalization rules:
 
@@ -268,7 +268,7 @@ The review artifact cannot hash itself before its own verdict is written, and on
 - after every pass the reviewer/session records a durable Issue comment using exactly `REVIEW-PASS artifact=chapters/reviews/<slug>.md pass=<n> verdict=<возврат|принята> sha=<full-sha>`;
 - if the verdict is `принята`, the same comment or a follow-up comment must also contain exactly `REVIEW-ACCEPTANCE artifact=chapters/reviews/<slug>.md sha=<full-sha>`; a final handoff may duplicate these lines but is not sufficient by itself;
 - for pass 1 the input manifest uses `PREVIOUS_REVIEW_NONE`;
-- for pass N>1 the reviewer takes the prior pass SHA from the latest earlier `REVIEW-PASS` comment, verifies `git log -1 --format=%H -- chapters/reviews/<slug>.md` equals that SHA before starting the new pass, computes `previous_bytes = git show <prior-sha>:chapters/reviews/<slug>.md`, and records `PREVIOUS_REVIEW commit=<prior-sha> sha256=<sha256-of-previous_bytes>` in the manifest;
+- for pass N>1 the reviewer takes the prior pass SHA from the latest earlier `REVIEW-PASS` comment, verifies `git log -1 --format=%H -- chapters/reviews/<slug>.md` equals that SHA before starting the new pass, uses `review_fingerprint.py --previous-review chapters/reviews/<slug>.md <prior-sha>` so the helper validates the immutable commit and hashes exact regular-file blob bytes, and records the resulting `PREVIOUS_REVIEW commit=<prior-sha> sha256=<hex>` line in the manifest;
 - if an undocumented commit or working-tree edit touched the review file after the prior pass, the reviewer stops with `NEEDS DECISION` instead of silently absorbing it;
 - the mutable current review file is never used as the hash source for the prior-review input;
 - the canon keeper verifies before writing the passport:

@@ -102,7 +102,8 @@ python scripts/ghp.py fields                   # dump field/option IDs
 `scripts/review_fingerprint.py` emits deterministic input manifests for
 uncommitted/text-artifact review. Paths are normalized to sorted repo-relative
 POSIX form; missing required inputs fail; conditional inputs use exact
-`ABSENT`/`NOT_REQUIRED` and sentinel grammar.
+`ABSENT`/`NOT_REQUIRED` and sentinel grammar. Manifest output is UTF-8 with
+LF line endings for exact cross-shell comparison.
 
 ```bash
 python scripts/review_fingerprint.py --repo . \
