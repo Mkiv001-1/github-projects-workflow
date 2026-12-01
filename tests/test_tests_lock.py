@@ -118,6 +118,50 @@ def test_exit_code_contract_core_cases(tmp_path):
     assert bad.returncode == 2, combined(bad)
 
 
+def test_repo_lock_root_rejected(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    env = lock_env(tmp_path)
+    env["AGENT_TEST_LOCKDIR"] = str(repo / "locks")
+    r = subprocess.run(
+        lock_cmd([sys.executable, "-c", "print('must-not-run')"], who="repo-root"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=10,
+    )
+    out = combined(r)
+    assert r.returncode == 2, out
+    assert "inside a git repository" in out
+    assert "must-not-run" not in r.stdout
+    assert not (repo / "locks" / "fixture").exists()
+
+
+def test_lock_loss_nonzero_inner_returns_75(tmp_path):
+    inner = [sys.executable, "-c", "import sys, time; time.sleep(0.8); sys.exit(7)"]
+    proc = subprocess.Popen(
+        lock_cmd(inner, who="lock-loss"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=lock_env(tmp_path),
+    )
+    lock = tmp_path / "locks" / "fixture" / "tests.lock"
+    deadline = time.time() + 5
+    while time.time() < deadline and not (lock / "owner.txt").exists():
+        time.sleep(0.05)
+    assert (lock / "owner.txt").exists(), "wrapper did not acquire lock"
+    shutil.rmtree(lock)
+    stdout, stderr = proc.communicate(timeout=10)
+    out = stdout + stderr
+    assert proc.returncode == 75, out
+    assert "lock was taken away" in out
+
+
 def test_concurrent_acquisition(tmp_path):
     script = write_interval_script(tmp_path)
     files = [tmp_path / "one.txt", tmp_path / "two.txt"]

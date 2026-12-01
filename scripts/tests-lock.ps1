@@ -152,6 +152,18 @@ if (-not $Project) {
 }
 if ($Project -notmatch '^[A-Za-z0-9._-]+$') { Say "bad project name '$Project'"; exit 2 }
 try { $LockRoot = [IO.Path]::GetFullPath((Join-Path $opt.LockDir $Project)) } catch { Say "bad lock root '$($opt.LockDir)'"; exit 2 }
+function Test-InsideGitRepo([string]$path) {
+    $dir = New-Object IO.DirectoryInfo($path)
+    while ($null -ne $dir) {
+        if (Test-Path -LiteralPath (Join-Path $dir.FullName '.git')) { return $true }
+        $dir = $dir.Parent
+    }
+    return $false
+}
+if (Test-InsideGitRepo $LockRoot) {
+    Say "lock root '$LockRoot' is inside a git repository; choose a lock root outside repositories"
+    exit 2
+}
 try { [void][IO.Directory]::CreateDirectory($LockRoot) } catch { Say "could not create lock root '$LockRoot': $($_.Exception.Message)"; exit 2 }
 if (-not (Test-Path -LiteralPath $LockRoot -PathType Container)) { Say "lock root unavailable: $LockRoot"; exit 2 }
 Say "LOCKROOT=$LockRoot"
@@ -541,6 +553,6 @@ if ($beatState.TimedOut) {
 }
 if ($beatState.Lost) {
     Say "WARNING: the lock was taken away mid-run ($($beatState.Lost)) — the run may have overlapped with another, re-run"
-    if ($code -eq 0) { $code = 75 }
+    if ($finished -and -not $beatState.TimedOut) { $code = 75 }
 }
 exit $code

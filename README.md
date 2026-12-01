@@ -126,8 +126,9 @@ required for a clean commit range.
 an outside-repository lock root (`%LOCALAPPDATA%\agent-test-locks` or
 `AGENT_TEST_LOCKDIR`) plus a project subdirectory. It prints `LOCKROOT=<path>`,
 implements the fixed exit-code contract, heartbeat/stale recovery, slots, and
-Job Object cleanup. It is a coordination aid only, not enforcement against
-non-participating processes and never a production deploy dependency. Evaluation,
+Job Object cleanup; repository-local lock roots are refused. It is a coordination
+aid only, not enforcement against non-participating processes and never a
+production deploy dependency. Evaluation,
 smoke command, exit codes, test matrix, and stale-lock runbook:
 `docs/agent-test-lock.md`.
 

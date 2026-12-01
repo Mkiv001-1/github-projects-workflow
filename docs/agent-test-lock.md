@@ -25,7 +25,7 @@ Local adaptations made for this workstation:
 - default base root is `%LOCALAPPDATA%\agent-test-locks`, not a repository path;
 - `AGENT_TEST_LOCKDIR` overrides that base root;
 - a project subdirectory is appended by default (`-Project`, current git repo directory name, or `unmanaged`);
-- no lock directory is created in a repository root;
+- lock roots inside any git repository are refused with exit code `2` before creation;
 - the wrapper prints `LOCKROOT=<absolute-path>` before running the inner command;
 - rollout is opt-in for agent-run test suites only.
 
@@ -95,7 +95,9 @@ The matrix is implemented in `tests/test_tests_lock.py`:
 - `test_git_bash_invocation` — Git Bash `cmd //c` shape produces real inner output, not a false-green empty `cmd`;
 - `test_interrupt_recovery` — terminated wrapper leaves no permanent blocker; next wrapper recovers;
 - `test_slots_two` — two isolated commands may overlap, while the third starts only after a slot release;
-- `test_lock_root_proof` — `LOCKROOT=` is the configured outside-repo project subdirectory.
+- `test_lock_root_proof` — `LOCKROOT=` is the configured outside-repo project subdirectory;
+- `test_repo_lock_root_rejected` — an override inside a git repository exits `2` before creating the lock root;
+- `test_lock_loss_nonzero_inner_returns_75` — lock loss returns `75` even when the inner command exits non-zero.
 
 Run:
 
