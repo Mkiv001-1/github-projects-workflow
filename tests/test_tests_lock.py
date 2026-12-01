@@ -141,6 +141,76 @@ def test_repo_lock_root_rejected(tmp_path):
     assert not (repo / "locks" / "fixture").exists()
 
 
+def test_bare_repo_lock_root_rejected(tmp_path):
+    bare = tmp_path / "repo.git"
+    subprocess.run(["git", "init", "--bare", str(bare)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    env = lock_env(tmp_path)
+    env["AGENT_TEST_LOCKDIR"] = str(bare / "locks")
+    r = subprocess.run(
+        lock_cmd([sys.executable, "-c", "print('must-not-run')"], who="bare-root"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=10,
+    )
+    out = combined(r)
+    assert r.returncode == 2, out
+    assert "inside a git repository" in out
+    assert "must-not-run" not in r.stdout
+    assert not (bare / "locks" / "fixture").exists()
+
+
+def test_junction_lock_root_rejected(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    junction = outside / "link"
+    mk = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(junction), str(repo)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if mk.returncode != 0:
+        pytest.skip(f"cannot create junction: {mk.stdout}{mk.stderr}")
+    env = lock_env(tmp_path)
+    env["AGENT_TEST_LOCKDIR"] = str(junction / "locks")
+    r = subprocess.run(
+        lock_cmd([sys.executable, "-c", "print('must-not-run')"], who="junction-root"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=10,
+    )
+    out = combined(r)
+    assert r.returncode == 2, out
+    assert "inside a git repository" in out
+    assert "must-not-run" not in r.stdout
+    assert not (repo / "locks" / "fixture").exists()
+
+
+def test_project_dot_names_rejected(tmp_path):
+    for project in (".", "..", "...", "foo."):
+        r = run_lock(
+            tmp_path,
+            [sys.executable, "-c", "print('must-not-run')"],
+            who=f"project-{len(project)}",
+            extra=("-Project", project),
+        )
+        out = combined(r)
+        assert r.returncode == 2, out
+        assert "bad project name" in out
+        assert "must-not-run" not in r.stdout
+
+
 def test_lock_loss_nonzero_inner_returns_75(tmp_path):
     inner = [sys.executable, "-c", "import sys, time; time.sleep(0.8); sys.exit(7)"]
     proc = subprocess.Popen(

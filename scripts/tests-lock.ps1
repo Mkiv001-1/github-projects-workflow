@@ -135,11 +135,51 @@ if ($cmd.Count -eq 0) { Say 'no command (after --)'; exit 2 }
 if ($cmd.Count -ge 2 -and [IO.Path]::GetFileNameWithoutExtension([string]$cmd[0]) -ieq 'cmd' -and [string]$cmd[1] -match '^[A-Za-z]:[\\/]?$') {
     Say "command 'cmd $($cmd[1])…' — looks like Git Bash turned /c into a path; in Git Bash write cmd //c `"…`" (or MSYS_NO_PATHCONV=1)"; exit 2
 }
-if ($opt.Lock -notmatch '^[A-Za-z0-9._-]+$') { Say "bad lock name '$($opt.Lock)'"; exit 2 }
 if ($opt.Slots -notmatch '^[1-9]$') { Say "-Slots must be an integer from 1 to 9, not '$($opt.Slots)'"; exit 2 }
 $Slots = [int]$opt.Slots
 # -Slots >1 — only for isolated suites. A project can add its own check here
 # (e.g. that the test environment has an isolation function) and refuse with code 2.
+if (-not ('TestsLockNative.PathUtil' -as [type])) {
+    Add-Type -Namespace TestsLockNative -Name PathUtil -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+private static extern IntPtr CreateFileW(string path, uint access, uint share, IntPtr sa, uint creation, uint flags, IntPtr templateFile);
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+private static extern uint GetFinalPathNameByHandleW(IntPtr file, System.Text.StringBuilder path, uint len, uint flags);
+[DllImport("kernel32.dll", SetLastError = true)] private static extern bool CloseHandle(IntPtr h);
+// null - path cannot be opened; otherwise the DOS path with junctions/reparse points resolved
+public static string FinalPath(string path) {
+    IntPtr h = CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);   // OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS
+    if (h == new IntPtr(-1)) return null;
+    try {
+        System.Text.StringBuilder sb = new System.Text.StringBuilder(32768);
+        uint n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
+        if (n == 0 || n >= (uint)sb.Capacity) return null;
+        string s = sb.ToString();
+        if (s.StartsWith(@"\\?\UNC\", System.StringComparison.OrdinalIgnoreCase)) return @"\\" + s.Substring(8);
+        if (s.StartsWith(@"\\?\", System.StringComparison.OrdinalIgnoreCase)) return s.Substring(4);
+        return s;
+    } finally { CloseHandle(h); }
+}
+'@
+}
+function Resolve-PhysicalPath([string]$path) {
+    $full = [IO.Path]::GetFullPath($path)
+    $missing = New-Object 'System.Collections.Generic.List[string]'
+    $dir = New-Object IO.DirectoryInfo($full)
+    while ($null -ne $dir -and -not $dir.Exists) {
+        $missing.Insert(0, $dir.Name)
+        $dir = $dir.Parent
+    }
+    if ($null -eq $dir) { return $full }
+    $final = [TestsLockNative.PathUtil]::FinalPath($dir.FullName)
+    if (-not $final) { Say "could not resolve lock root path '$($dir.FullName)'"; exit 2 }
+    foreach ($part in $missing) { $final = Join-Path $final $part }
+    return [IO.Path]::GetFullPath($final)
+}
+function Test-SafeComponent([string]$s) {
+    return ($s -match '^[A-Za-z0-9._-]+$' -and $s -match '[A-Za-z0-9]' -and -not $s.EndsWith('.'))
+}
+
 # Effective root: an outside-repository base plus a project subdirectory. The base may be overridden
 # by AGENT_TEST_LOCKDIR or -LockDir; the project subdirectory prevents unrelated repos from serializing.
 $Project = $opt.Project.Trim()
@@ -150,9 +190,19 @@ if (-not $Project) {
         if ($LASTEXITCODE -eq 0 -and $top) { $Project = Split-Path -Leaf ([string]$top) }
     } catch { }
 }
-if ($Project -notmatch '^[A-Za-z0-9._-]+$') { Say "bad project name '$Project'"; exit 2 }
+if (-not (Test-SafeComponent $opt.Lock)) { Say "bad lock name '$($opt.Lock)'"; exit 2 }
+if (-not (Test-SafeComponent $Project)) { Say "bad project name '$Project'"; exit 2 }
 try { $LockRoot = [IO.Path]::GetFullPath((Join-Path $opt.LockDir $Project)) } catch { Say "bad lock root '$($opt.LockDir)'"; exit 2 }
+$LockRoot = Resolve-PhysicalPath $LockRoot
 function Test-InsideGitRepo([string]$path) {
+    $existing = New-Object IO.DirectoryInfo($path)
+    while ($null -ne $existing -and -not $existing.Exists) { $existing = $existing.Parent }
+    if ($null -ne $existing) {
+        try {
+            & git -C $existing.FullName rev-parse --is-inside-work-tree --is-bare-repository 1>$null 2>$null
+            if ($LASTEXITCODE -eq 0) { return $true }
+        } catch { }
+    }
     $dir = New-Object IO.DirectoryInfo($path)
     while ($null -ne $dir) {
         if (Test-Path -LiteralPath (Join-Path $dir.FullName '.git')) { return $true }
