@@ -397,7 +397,8 @@ def cmd_rounds(owner, repo, proj_num, proj_id, num, cap, escalate):
                 set_status(owner, proj_num, proj_id, num, "Blocked")
                 print(f"#{num} -> Blocked")
             except SystemExit:
-                print("warn: could not set Blocked (issue not on board?)")
+                print("warn: board escalation failed: could not set Blocked; "
+                      "only the escalation comment/evidence path may still succeed")
             try:
                 gh("issue", "comment", str(num), "--repo", repo,
                    "--body", f"**Round cap:** {msg}")

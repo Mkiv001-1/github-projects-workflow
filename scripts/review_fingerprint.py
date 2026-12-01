@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Deterministic input fingerprint manifest for evidence-bound reviews."""
+import argparse
+import hashlib
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+SENTINEL_ORDER = {
+    "PREVIOUS_REVIEW": 0,
+    "PREVIOUS_REVIEW_NONE": 0,
+    "REFERENCES_NONE": 1,
+    "GLOSSARY_NONE": 2,
+}
+
+
+def _display_path(path):
+    return path.replace(os.sep, "/")
+
+
+def _translate_mnt_path(raw):
+    if os.name == "nt" and len(raw) > 7 and raw.startswith("/mnt/") and raw[5].isalpha() and raw[6] == "/":
+        return raw[5].upper() + ":/" + raw[7:]
+    return raw
+
+
+def repo_root(path):
+    root = Path(path).resolve()
+    if not root.is_dir():
+        raise ValueError(f"repo root is not a directory: {path}")
+    return root
+
+
+def normalize_repo_path(root, raw):
+    raw = _translate_mnt_path(str(raw))
+    p = Path(raw)
+    if not p.is_absolute():
+        p = root / p
+    resolved = p.resolve(strict=False)
+    try:
+        rel = resolved.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(f"path escapes repo root: {raw}") from exc
+    rel_s = rel.as_posix()
+    if rel_s in ("", "."):
+        raise ValueError(f"path must name a file, not repo root: {raw}")
+    return resolved, rel_s
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def hash_file(path):
+    return sha256_bytes(path.read_bytes())
+
+
+def git_object_bytes(root, commit, rel_path):
+    spec = f"{commit}:{rel_path}"
+    r = subprocess.run(
+        ["git", "show", spec],
+        cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    if r.returncode != 0:
+        raise ValueError(f"git show failed for {spec}: {r.stderr.decode('utf-8', 'replace').strip()}")
+    return r.stdout
+
+
+def collect(args):
+    root = repo_root(args.repo)
+    entries = []
+    errors = []
+    seen = {}
+
+    def remember(rel, kind):
+        if rel in seen:
+            errors.append(f"duplicate input path {rel} as {seen[rel]} and {kind}")
+        seen[rel] = kind
+
+    def file_entry(raw, kind):
+        try:
+            path, rel = normalize_repo_path(root, raw)
+            remember(rel, kind)
+            exists = path.is_file()
+            if kind == "required" and not exists:
+                errors.append(f"missing required file: {rel}")
+                return
+            if exists:
+                entries.append(("file", rel, hash_file(path)))
+            elif kind == "optional":
+                entries.append(("absent", rel, None))
+            elif kind == "not-required":
+                entries.append(("not-required", rel, None))
+        except (OSError, ValueError) as exc:
+            errors.append(str(exc))
+
+    for raw in args.file or []:
+        file_entry(raw, "required")
+    for raw in args.optional or []:
+        file_entry(raw, "optional")
+    for raw in args.not_required or []:
+        file_entry(raw, "not-required")
+
+    previous = None
+    if args.previous_review and args.previous_review_none:
+        errors.append("--previous-review and --previous-review-none are mutually exclusive")
+    elif args.previous_review:
+        raw_path, commit = args.previous_review
+        try:
+            _, rel = normalize_repo_path(root, raw_path)
+            data = git_object_bytes(root, commit, rel)
+            previous = ("PREVIOUS_REVIEW", commit, sha256_bytes(data))
+        except ValueError as exc:
+            errors.append(str(exc))
+    elif args.previous_review_none:
+        previous = ("PREVIOUS_REVIEW_NONE", None, None)
+
+    sentinels = []
+    if previous:
+        sentinels.append(previous)
+    if args.references_none:
+        sentinels.append(("REFERENCES_NONE", None, None))
+    if args.glossary_none:
+        sentinels.append(("GLOSSARY_NONE", None, None))
+
+    return root, entries, sentinels, errors
+
+
+def render(entries, sentinels):
+    out = ["INPUT FINGERPRINTS:"]
+    files = sorted((e for e in entries if e[0] == "file"), key=lambda e: e[1])
+    states = sorted((e for e in entries if e[0] != "file"), key=lambda e: (e[1], e[0]))
+    for _, rel, digest in files:
+        out.append(f"sha256       {digest}  {rel}")
+    for kind, rel, _ in states:
+        label = "ABSENT" if kind == "absent" else "NOT_REQUIRED"
+        out.append(f"{label:<13}{rel}")
+    sentinels = sorted(sentinels, key=lambda s: SENTINEL_ORDER[s[0]])
+    for kind, commit, digest in sentinels:
+        if kind == "PREVIOUS_REVIEW":
+            out.append(f"PREVIOUS_REVIEW commit={commit} sha256={digest}")
+        else:
+            out.append(kind)
+    return "\n".join(out) + "\n"
+
+
+def build_parser():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--repo", default=".", help="repository root (default: cwd)")
+    p.add_argument("--file", action="append", help="required file input; missing file is an error")
+    p.add_argument("--optional", action="append", help="conditional file input; missing file renders ABSENT")
+    p.add_argument("--not-required", action="append", help="conditional non-required file; missing file renders NOT_REQUIRED, existing file is hashed")
+    p.add_argument("--previous-review", nargs=2, metavar=("PATH", "COMMIT"), help="hash PATH as of COMMIT using git show")
+    p.add_argument("--previous-review-none", action="store_true", help="record PREVIOUS_REVIEW_NONE")
+    p.add_argument("--references-none", action="store_true", help="record REFERENCES_NONE")
+    p.add_argument("--glossary-none", action="store_true", help="record GLOSSARY_NONE")
+    return p
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    try:
+        _, entries, sentinels, errors = collect(args)
+    except ValueError as exc:
+        print(f"review_fingerprint: error: {exc}", file=sys.stderr)
+        return 2
+    if errors:
+        for error in errors:
+            print(f"review_fingerprint: error: {error}", file=sys.stderr)
+        return 2
+    if not entries and not sentinels:
+        print("review_fingerprint: error: no inputs specified", file=sys.stderr)
+        return 2
+    sys.stdout.write(render(entries, sentinels))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

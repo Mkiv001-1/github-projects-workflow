@@ -1,0 +1,162 @@
+import hashlib
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "review_fingerprint.py"
+
+
+def run_fp(*args, cwd=None):
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *map(str, args)],
+        cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def make_repo(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    return root
+
+
+def test_required_files_sorted_repo_relative_posix(tmp_path):
+    root = make_repo(tmp_path)
+    (root / "b.txt").write_bytes(b"bravo")
+    (root / "a").mkdir()
+    (root / "a" / "z.txt").write_bytes(b"zulu")
+
+    r = run_fp("--repo", root, "--file", "b.txt", "--file", "a/z.txt")
+
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "INPUT FINGERPRINTS:",
+        f"sha256       {sha(b'zulu')}  a/z.txt",
+        f"sha256       {sha(b'bravo')}  b.txt",
+    ]
+
+
+def test_optional_and_not_required_absent_states(tmp_path):
+    root = make_repo(tmp_path)
+    r = run_fp(
+        "--repo", root,
+        "--optional", "audits/missing.md",
+        "--not-required", "audits/not-needed.md",
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "INPUT FINGERPRINTS:",
+        "ABSENT       audits/missing.md",
+        "NOT_REQUIRED audits/not-needed.md",
+    ]
+
+
+def test_not_required_existing_file_is_hashed(tmp_path):
+    root = make_repo(tmp_path)
+    (root / "audit.md").write_bytes(b"audit")
+    r = run_fp("--repo", root, "--not-required", "audit.md")
+    assert r.returncode == 0, r.stderr
+    assert f"sha256       {sha(b'audit')}  audit.md" in r.stdout
+    assert "NOT_REQUIRED" not in r.stdout
+
+
+def test_missing_required_file_is_error(tmp_path):
+    root = make_repo(tmp_path)
+    r = run_fp("--repo", root, "--file", "missing.md")
+    assert r.returncode == 2
+    assert "missing required file: missing.md" in r.stderr
+
+
+def test_duplicate_input_is_error(tmp_path):
+    root = make_repo(tmp_path)
+    (root / "x.md").write_bytes(b"x")
+    r = run_fp("--repo", root, "--file", "x.md", "--optional", "x.md")
+    assert r.returncode == 2
+    assert "duplicate input path x.md" in r.stderr
+
+
+def test_path_escaping_repo_is_error(tmp_path):
+    root = make_repo(tmp_path)
+    r = run_fp("--repo", root, "--file", "../outside.md")
+    assert r.returncode == 2
+    assert "path escapes repo root" in r.stderr
+
+
+def test_sentinel_ordering_is_fixed(tmp_path):
+    root = make_repo(tmp_path)
+    r = run_fp(
+        "--repo", root,
+        "--glossary-none", "--references-none", "--previous-review-none",
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "INPUT FINGERPRINTS:",
+        "PREVIOUS_REVIEW_NONE",
+        "REFERENCES_NONE",
+        "GLOSSARY_NONE",
+    ]
+
+
+def git(root, *args):
+    subprocess.run(["git", *args], cwd=root, check=True,
+                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def test_previous_review_hashes_bytes_at_recorded_commit(tmp_path):
+    root = make_repo(tmp_path)
+    git(root, "init")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "user.name", "Test")
+    review = root / "review.md"
+    review.write_bytes(b"pass one\n")
+    git(root, "add", "review.md")
+    git(root, "commit", "-m", "pass one")
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, check=True,
+        stdout=subprocess.PIPE, text=True,
+    ).stdout.strip()
+    review.write_bytes(b"pass one\npass two draft\n")
+
+    r = run_fp("--repo", root, "--previous-review", "review.md", commit)
+
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "INPUT FINGERPRINTS:",
+        f"PREVIOUS_REVIEW commit={commit} sha256={sha(b'pass one\n')}",
+    ]
+
+
+def test_absolute_windows_path_normalizes_to_repo_relative(tmp_path):
+    if os.name != "nt":
+        return
+    root = make_repo(tmp_path)
+    target = root / "x.md"
+    target.write_bytes(b"x")
+    r = run_fp("--repo", root, "--file", str(target))
+    assert r.returncode == 0, r.stderr
+    assert f"sha256       {sha(b'x')}  x.md" in r.stdout
+
+
+def test_wsl_mnt_windows_path_spelling_normalizes_on_windows(tmp_path):
+    if os.name != "nt":
+        return
+    root = make_repo(tmp_path)
+    target = root / "x.md"
+    target.write_bytes(b"x")
+    win = str(target).replace("\\", "/")
+    drive = win[0].lower()
+    mnt = "/mnt/" + drive + win[2:]
+    r = run_fp("--repo", root, "--file", mnt)
+    assert r.returncode == 0, r.stderr
+    assert f"sha256       {sha(b'x')}  x.md" in r.stdout
+
+
+def test_no_inputs_is_error(tmp_path):
+    root = make_repo(tmp_path)
+    r = run_fp("--repo", root)
+    assert r.returncode == 2
+    assert "no inputs specified" in r.stderr

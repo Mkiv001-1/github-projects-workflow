@@ -54,3 +54,8 @@ def test_ambiguous_prefix_returns_none():
 
 def test_unknown_status_returns_none():
     assert resolve_status(TODO_BOARD, "bogus") is None
+
+
+def test_sparse_board_does_not_emulate_missing_review_status():
+    assert resolve_status(TODO_BOARD, "review") is None
+    assert resolve_status(TODO_BOARD, "blocked") is None

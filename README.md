@@ -69,6 +69,7 @@ MCP github optional; do not depend on it.
 | Rule | `rules/task-tracking.md` |
 | Project starter | `templates/project-local/` |
 | Lifecycle CLI | `scripts/ghp.py` |
+| Evidence fingerprint helper | `scripts/review_fingerprint.py` |
 | F-008 exec gate | `scripts/f008_gate.py` (PreToolUse hook) |
 | ps1-encoding gate | `scripts/ps1_gate.py` (PreToolUse hook) |
 | WSL payload runner | `scripts/wsl-run.sh` |
@@ -95,6 +96,27 @@ python scripts/ghp.py review 12 / block 12
 python scripts/ghp.py done 12 --comment-file evidence.md   # Done + close
 python scripts/ghp.py fields                   # dump field/option IDs
 ```
+
+## Evidence-bound review fingerprints
+
+`scripts/review_fingerprint.py` emits deterministic input manifests for
+uncommitted/text-artifact review. Paths are normalized to sorted repo-relative
+POSIX form; missing required inputs fail; conditional inputs use exact
+`ABSENT`/`NOT_REQUIRED` and sentinel grammar.
+
+```bash
+python scripts/review_fingerprint.py --repo . \
+  --file chapters/01.md \
+  --file chapters/STATE.md \
+  --optional chapters/audits/01_sources.md \
+  --previous-review-none \
+  --references-none \
+  --glossary-none
+```
+
+For committed code review use the `VALID FOR` packet documented in
+`skills/github-projects-workflow/SKILL.md`; no separate normalized diff hash is
+required for a clean commit range.
 
 ## PreToolUse gates (payload corruption classes)
 

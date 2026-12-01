@@ -72,6 +72,27 @@ python <canon>/scripts/ghp.py board | create | status | start | check | link | d
 
 Ручные команды ниже — fallback и для понимания протокола.
 
+## Status precondition и migration
+
+Полный canonical lifecycle требует board statuses для ролей **In Progress**, **In review/Review**, **Blocked**, **Done** (плюс Backlog/Todo/Ready по локальной схеме). Если нужного status option нет, команда должна fail loudly. Не эмулировать статус через comments/labels/title — это создаёт второй расходящийся источник состояния.
+
+Preflight перед использованием полного lifecycle на новой/непроверенной доске:
+
+```bash
+python scripts/ghp.py fields
+```
+
+Если опций не хватает, миграция выполняется только как отдельное operator-approved изменение:
+
+1. Query current Status options; preserve exact existing set/order.
+2. Prepare merged target set by appending only missing canonical options; never overwrite with a partial list.
+3. Show operator exact before/after and get approval — `updateProjectV2Field` replaces the full single-select option list.
+4. Apply through API or UI.
+5. Verify `ghp fields` / `gh project field-list` before continuing.
+6. Record the migration in the implementation issue.
+
+`ghp rounds --escalate` may post escalation evidence even if board mutation fails; такой случай не считается успешным переводом в Blocked.
+
 ## PowerShell (Windows)
 
 Не использовать `gh ... --jq '…|…'` — `|` ломается в PowerShell.
@@ -103,6 +124,22 @@ Remove-Item $env:TEMP\issue_body.txt
 5. Status = **Backlog** или **Ready** (если спека уже полная). Не In Progress, пока работа не началась.
 
 **HARD GATE:** без Issue **и** board item — не начинать реализацию.
+
+## `NEEDS DECISION` и protected process files
+
+Если продолжение требует решения вне scope текущей карточки, агент останавливается вместо импровизации:
+
+```text
+NEEDS DECISION:
+- blocking question
+- options
+- recommendation
+- what work is frozen until decision
+```
+
+Mapping: Status → **Blocked** (если board precondition выполнен), decision request фиксируется в Issue body checklist/comment, работа в ambiguous direction не продолжается. Новый board status для этого не создаётся.
+
+Canonical skills, hooks, gates, reviewer prompts и project role definitions не меняются как incidental edits внутри feature work. Их изменение — отдельная tracked task по policy владельца соответствующего репозитория.
 
 ### Issue body template
 
@@ -157,6 +194,33 @@ https://github.com/<owner>/<repo>/blob/main/<path>
 1. Skeptic: **обязателен**, если project-local policy так говорит, или задача — experiment/research.
    Иначе — self-review / human review по AGENTS.md проекта.
 2. Вердикт → comment (+ `.md` если есть), checklist обновить.
+
+### Evidence-bound review packet
+
+Review verdict должен быть привязан к точному входу. Для committed code review используется:
+
+```text
+VALID FOR:
+base_sha: <full sha>
+head_sha: <full sha>
+branch: <branch>
+touched_files:
+- <repo-relative-posix-path>
+clean_check: git status --porcelain -- <touched_files> => EMPTY
+```
+
+Rules: reviewer covers exactly `git diff <base>...<head>`; `touched_files` sorted; paths repo-relative POSIX (`/`); отдельный `diff_sha256` не требуется для clean committed range; любой новый commit/rebase/working-tree edit touched path invalidates verdict. Verdict без `VALID FOR` incomplete.
+
+Для uncommitted/text artifacts используется `scripts/review_fingerprint.py`:
+
+```bash
+python scripts/review_fingerprint.py --repo . \
+  --file path/to/input.md \
+  --optional path/to/conditional.md \
+  --not-required path/to/not-needed.md
+```
+
+Helper emits deterministic `INPUT FINGERPRINTS` lines. Required missing files are errors. Conditional missing files use exact `ABSENT`/`NOT_REQUIRED` grammar; sentinels such as `PREVIOUS_REVIEW_NONE`, `REFERENCES_NONE`, `GLOSSARY_NONE` are machine-compared lines, not prose. Не заменять helper «эквивалентной командой», если helper доступен.
 
 ## Phase 5: VERDICT / CLOSE
 
