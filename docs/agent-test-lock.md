@@ -26,7 +26,7 @@ Local adaptations made for this workstation:
 - `AGENT_TEST_LOCKDIR` overrides that base root;
 - a project subdirectory is appended by default (`-Project`, current git repo directory name, or `unmanaged`);
 - the effective lock root is resolved through existing junctions/reparse points before validation;
-- lock roots physically inside any git repository are refused with exit code `2` before creation;
+- lock roots physically inside any git repository are refused with exit code `2` before creation; repository detection is filesystem-based (`.git` markers plus bare-gitdir layout) and does not depend on the optional `git` executable;
 - project component names must contain an alphanumeric character and cannot be dot-only traversal aliases such as `.`/`..` or Windows-normalized trailing-dot names;
 - the wrapper prints `LOCKROOT=<absolute-path>` before running the inner command;
 - rollout is opt-in for agent-run test suites only.
@@ -101,6 +101,7 @@ The matrix is implemented in `tests/test_tests_lock.py`:
 - `test_repo_lock_root_rejected` — an override inside a git repository exits `2` before creating the lock root;
 - `test_junction_lock_root_rejected` — a junction/reparse-point path cannot bypass the repository check;
 - `test_bare_repo_lock_root_rejected` — bare repository directories are rejected as well as worktrees;
+- `test_bare_repo_lock_root_rejected_without_git_on_path` — the same bare-repository rejection holds when `git` is absent from `PATH`;
 - `test_project_dot_names_rejected` — `.`/`..`/dot-only project names exit `2` instead of weakening project isolation;
 - `test_lock_loss_nonzero_inner_returns_75` — lock loss returns `75` even when the inner command exits non-zero.
 

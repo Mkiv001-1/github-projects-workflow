@@ -194,18 +194,16 @@ if (-not (Test-SafeComponent $opt.Lock)) { Say "bad lock name '$($opt.Lock)'"; e
 if (-not (Test-SafeComponent $Project)) { Say "bad project name '$Project'"; exit 2 }
 try { $LockRoot = [IO.Path]::GetFullPath((Join-Path $opt.LockDir $Project)) } catch { Say "bad lock root '$($opt.LockDir)'"; exit 2 }
 $LockRoot = Resolve-PhysicalPath $LockRoot
+function Test-BareRepoLayout([string]$path) {
+    return ((Test-Path -LiteralPath (Join-Path $path 'HEAD') -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $path 'objects') -PathType Container) -and
+        (Test-Path -LiteralPath (Join-Path $path 'refs') -PathType Container))
+}
 function Test-InsideGitRepo([string]$path) {
-    $existing = New-Object IO.DirectoryInfo($path)
-    while ($null -ne $existing -and -not $existing.Exists) { $existing = $existing.Parent }
-    if ($null -ne $existing) {
-        try {
-            & git -C $existing.FullName rev-parse --is-inside-work-tree --is-bare-repository 1>$null 2>$null
-            if ($LASTEXITCODE -eq 0) { return $true }
-        } catch { }
-    }
     $dir = New-Object IO.DirectoryInfo($path)
     while ($null -ne $dir) {
         if (Test-Path -LiteralPath (Join-Path $dir.FullName '.git')) { return $true }
+        if (Test-BareRepoLayout $dir.FullName) { return $true }
         $dir = $dir.Parent
     }
     return $false

@@ -163,6 +163,29 @@ def test_bare_repo_lock_root_rejected(tmp_path):
     assert not (bare / "locks" / "fixture").exists()
 
 
+def test_bare_repo_lock_root_rejected_without_git_on_path(tmp_path):
+    bare = tmp_path / "repo.git"
+    subprocess.run(["git", "init", "--bare", str(bare)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+    env = lock_env(tmp_path)
+    env["AGENT_TEST_LOCKDIR"] = str(bare / "locks")
+    env["PATH"] = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32")
+    r = subprocess.run(
+        lock_cmd([sys.executable, "-c", "print('must-not-run')"], who="bare-root-no-git"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=10,
+    )
+    out = combined(r)
+    assert r.returncode == 2, out
+    assert "inside a git repository" in out
+    assert "must-not-run" not in r.stdout
+    assert not (bare / "locks" / "fixture").exists()
+
+
 def test_junction_lock_root_rejected(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
