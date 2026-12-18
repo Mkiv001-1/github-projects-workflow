@@ -9,7 +9,7 @@ Read-side: `python scripts/failure_check.py --diff` from the project root. This 
 ```text
 ### W-NNN <short class name>
 - kind: code | process | venture
-- area: file globs, or "-" for the whole session
+- area: file globs, or "-" when the class is not tied to a file (`--diff` skips "-", `--all` still lists it)
 - symptom: what was observed
 - root_cause: why it happened
 - fix: what closed it
@@ -33,7 +33,7 @@ Read-side: `python scripts/failure_check.py --diff` from the project root. This 
 
 ### W-001 nested shell quoting corrupts the command
 - kind: process
-- area: `-`
+- area: `*.ps1`, `*.sh`, `*.bat`, `*.cmd`
 - symptom: PowerShell wrapping `wsl bash -c` or `bash -lc` eats quotes, `$()`, or backticks, and the command fails or runs a different payload.
 - root_cause: the command crosses more than one shell, and each layer parses the same string.
 - fix: write the payload to a file outside the repo and run that file; pass `gh` bodies with `--body-file`.
@@ -44,7 +44,7 @@ Read-side: `python scripts/failure_check.py --diff` from the project root. This 
 
 ### W-002 cp1252 or locale mangling of non-ASCII text
 - kind: process
-- area: `-`
+- area: `*.ps1`, `*.bat`, `*.cmd`
 - symptom: Cyrillic in issue bodies, comments, or script output becomes mojibake or raises UnicodeEncodeError.
 - root_cause: a PowerShell variable or a legacy code page round-trips UTF-8 through cp1252.
 - fix: write UTF-8 to a file and pass that file. Do not put a non-ASCII issue body into a PowerShell variable.
@@ -77,7 +77,7 @@ Read-side: `python scripts/failure_check.py --diff` from the project root. This 
 
 ### W-005 GitHub API rate limit stops a bulk board edit
 - kind: process
-- area: `-`
+- area: `scripts/ghp.py`, `scripts/migrate_board_status.py`
 - symptom: `gh project item-list` or a series of `gh` writes returns "API rate limit exceeded" partway through a migration or comment sweep. Some repos are updated and others are not, with no marker of which.
 - root_cause: one session spent the hourly GraphQL budget on full board listings and per-item edits.
 - fix: stop. Record which repo failed. Resume that repo only after the limit resets. Do not re-run the successful repos.

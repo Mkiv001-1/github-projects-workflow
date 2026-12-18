@@ -104,14 +104,26 @@ def project_items(owner, num):
     return items
 
 
-def find_item(owner, num, issue_num, retries=10):
-    """Return (item, items). One item-list per try. Read paths pass retries=1."""
+def content_of(it):
+    """Drafts and deleted rows have content=None. Never call .get on that."""
+    return it.get("content") or {}
+
+
+def find_item(owner, num, issue_num, retries=10, preset=None):
+    """Return (item, items). One item-list per try. Read paths pass retries=1.
+
+    preset is a list already fetched in this command. When the issue is in
+    it, no second item-list runs.
+    """
+    if preset is not None:
+        for it in preset:
+            if content_of(it).get("number") == issue_num:
+                return it, preset
     items = []
     for i in range(retries):
         items = project_items(owner, num)
         for it in items:
-            # content=None for deleted items, no number for drafts
-            if (it.get("content") or {}).get("number") == issue_num:
+            if content_of(it).get("number") == issue_num:
                 return it, items
         if i < retries - 1:
             time.sleep(1.5)
@@ -149,7 +161,30 @@ def resolve_status(opts, status_name):
     return None
 
 
-def warn_wip(owner, proj_num, items=None):
+def in_progress_count(items, override_num=None):
+    """Count In Progress rows.
+
+    override_num is a card just moved to In Progress. The list is the
+    snapshot from before that edit, so this row is counted under the new
+    column instead of its old one. A row already In Progress stays counted
+    once.
+    """
+    count = 0
+    seen = False
+    for it in items:
+        num = content_of(it).get("number")
+        status = (it.get("status") or "").lower()
+        if override_num is not None and num == override_num:
+            status = "in progress"
+            seen = True
+        if status == "in progress":
+            count += 1
+    if override_num is not None and not seen:
+        count += 1
+    return count
+
+
+def warn_wip(owner, proj_num, items=None, override_num=None):
     """Print when In Progress exceeds the canon limit of 2. Never fatal.
 
     Pass items already fetched in this command. A second item-list is
@@ -161,22 +196,42 @@ def warn_wip(owner, proj_num, items=None):
         except SystemExit:
             print("ghp: warning: could not count In Progress", file=sys.stderr)
             return
-    count = sum(1 for it in items if (it.get("status") or "").lower() == "in progress")
+    count = in_progress_count(items, override_num)
     if count > 2:
         print(f"ghp: warning: {count} items In Progress; limit is 2", file=sys.stderr)
 
 
-def set_status(owner, proj_num, proj_id, issue_num, status_name):
+def resolved_option_name(opts, opt_id):
+    for name, oid in opts.items():
+        if oid == opt_id:
+            return name
+    return None
+
+
+def column_label(resolved, fallback):
+    labels = {
+        "todo": "Todo",
+        "ready": "Ready",
+        "in progress": "In Progress",
+        "blocked": "Blocked",
+        "in review": "In review",
+        "done": "Done",
+    }
+    return labels.get(resolved, fallback)
+
+
+def set_status(owner, proj_num, proj_id, issue_num, status_name, preset=None):
     opts, field_id = status_options(owner, proj_id)
     opt_id = resolve_status(opts, status_name)
     if not opt_id:
         die(f"status '{status_name}' not found; options: {', '.join(opts)}")
-    item, items = find_item(owner, proj_num, issue_num)
+    resolved = resolved_option_name(opts, opt_id)
+    item, items = find_item(owner, proj_num, issue_num, preset=preset)
     gh("project", "item-edit", "--project-id", proj_id, "--id", item["id"],
        "--field-id", field_id, "--single-select-option-id", opt_id)
-    print(f"#{issue_num} status -> {status_name}")
-    if "progress" in status_name.lower():
-        warn_wip(owner, proj_num, items)
+    print(f"#{issue_num} status -> {column_label(resolved, status_name)}")
+    if resolved == "in progress":
+        warn_wip(owner, proj_num, items, override_num=issue_num)
 
 
 def show_status(owner, proj_num, issue_num):
@@ -214,10 +269,8 @@ def find_open_issue_by_title(repo, title):
     return min(hits, key=lambda it: it["number"]) if hits else None
 
 
-def on_board(owner, proj_num, issue_num):
-    # content=None for deleted/unresolved items; no number for drafts
-    return any((it.get("content") or {}).get("number") == issue_num
-               for it in project_items(owner, proj_num))
+def on_board_in(items, issue_num):
+    return any(content_of(it).get("number") == issue_num for it in items)
 
 
 def cmd_create(owner, repo, proj_num, proj_id, a):
@@ -240,13 +293,17 @@ def cmd_create(owner, repo, proj_num, proj_id, a):
                 f"stderr={r.stderr!r}")
         url, num = urls[-1][0], int(urls[-1][1])  # created URL is last
     try:
-        if not on_board(owner, proj_num, num):
+        # One list. A second list happens only after item-add, when the
+        # card was absent from this snapshot and has to appear.
+        preset = project_items(owner, proj_num)
+        if not on_board_in(preset, num):
             gh("project", "item-add", str(proj_num), "--owner", owner,
                "--url", url)
+            preset = None
         # reuse: don't clobber status unless --status given explicitly
         status = a.status or ("Todo" if not existing else None)
         if status:
-            set_status(owner, proj_num, proj_id, num, status)
+            set_status(owner, proj_num, proj_id, num, status, preset=preset)
         if a.epic:
             cmd_link(repo, a.epic, num)
     except SystemExit:
@@ -285,14 +342,20 @@ def cmd_check(repo, num, pattern):
     print(f"#{num}: checked '{pattern}'")
 
 
+def board_sort_key(it):
+    return content_of(it).get("number") or 0
+
+
 def cmd_board(owner, proj_num, only=None):
     items = project_items(owner, proj_num)
-    for it in sorted(items, key=lambda x: x["content"].get("number", 0)):
+    for it in sorted(items, key=board_sort_key):
         st = it.get("status") or "-"
         if only and st.lower() != only.lower():
             continue
-        c = it["content"]
-        print(f"#{c.get('number','?'):<4} {st:<12} {c.get('title','')[:75]}")
+        c = content_of(it)
+        num = c.get("number")
+        label = f"#{num}" if num else "draft"
+        print(f"{label:<5} {st:<12} {(c.get('title') or '')[:75]}")
     if not only:
         warn_wip(owner, proj_num, items)
 
@@ -578,6 +641,19 @@ def cmd_fields(owner, proj_id):
             print(f"    {o['id']}  {o['name']}")
 
 
+def needs_project_id(a):
+    """Read paths do not call `gh project view`. Only a mutation needs the node id."""
+    if a.cmd in ("create", "done", "fields", "start", "review", "block"):
+        return True
+    if a.cmd == "status":
+        return (a.name or a.set_name) is not None
+    if a.cmd == "rounds":
+        return bool(a.escalate)
+    if a.cmd == "janitor":
+        return bool(a.fix)
+    return False
+
+
 def main():
     import argparse
     p = argparse.ArgumentParser(prog="ghp", description=__doc__.splitlines()[0])
@@ -623,7 +699,7 @@ def main():
 
     a = p.parse_args()
     owner, repo, proj_num = load_config(a)
-    pid = project_id(owner, proj_num)
+    pid = project_id(owner, proj_num) if needs_project_id(a) else None
 
     if a.cmd == "create":
         cmd_create(owner, repo, proj_num, pid, a)

@@ -10,7 +10,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-from ghp import resolve_status
+from ghp import (
+    board_sort_key, column_label, in_progress_count, needs_project_id,
+    resolve_status, resolved_option_name,
+)
 
 TODO_BOARD = {"todo": "id-todo", "in progress": "id-wip", "done": "id-done"}
 BACKLOG_BOARD = {"backlog": "id-back", "in progress": "id-wip",
@@ -54,6 +57,39 @@ def test_ambiguous_prefix_returns_none():
 
 def test_unknown_status_returns_none():
     assert resolve_status(TODO_BOARD, "bogus") is None
+
+
+def test_in_progress_count_includes_the_card_just_moved():
+    items = [
+        {"content": {"number": 1}, "status": "In Progress"},
+        {"content": {"number": 2}, "status": "In Progress"},
+        {"content": {"number": 17}, "status": "Todo"},
+        {"content": None, "status": "Todo"},
+    ]
+    assert in_progress_count(items) == 2
+    assert in_progress_count(items, override_num=17) == 3
+    assert in_progress_count(items, override_num=1) == 2
+
+
+def test_wip_alias_resolves_to_the_in_progress_column():
+    opt = resolve_status(TODO_BOARD, "wip")
+    resolved = resolved_option_name(TODO_BOARD, opt)
+    assert resolved == "in progress"
+    assert column_label(resolved, "wip") == "In Progress"
+
+
+def test_board_sort_key_survives_a_draft():
+    assert board_sort_key({"content": None}) == 0
+    assert board_sort_key({}) == 0
+
+
+def test_status_read_does_not_need_a_project_view():
+    read = type("A", (), {"cmd": "status", "name": None, "set_name": None})()
+    write = type("A", (), {"cmd": "status", "name": "wip", "set_name": None})()
+    board = type("A", (), {"cmd": "board"})()
+    assert needs_project_id(read) is False
+    assert needs_project_id(write) is True
+    assert needs_project_id(board) is False
 
 
 def test_sparse_board_does_not_emulate_missing_review_status():

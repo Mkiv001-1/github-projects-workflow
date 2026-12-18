@@ -7,9 +7,8 @@ globs: ["*"]
 
 Before any implementation (code, configs, multi-step changes):
 
-1. Identify or create a GitHub Issue (`gh issue list` / `gh issue create`).
-2. Ensure the Issue is on the project's GitHub Project board (`gh project item-add`).
-3. When work starts — set board Status to **In Progress** (or **Blocked** if waiting).
+1. Identify or create the Issue and its board card with one command: `python C:\Git\github-projects-workflow\scripts\ghp.py create "Title" --body-file F --status Todo`. A second `gh issue list` or `item-add` is not required.
+2. When work starts — `ghp.py start <N>` (or `ghp.py block <N>` if waiting).
 
 **Do not start implementation without a linked Issue and board entry.**
 
@@ -23,10 +22,9 @@ In Progress, Blocked, In review, Done.
 ## When work completes
 
 1. Write results `.md` if the project expects it.
-2. Commit + **push**, verify via `gh api repos/…/contents/…`.
-3. Comment with **absolute** GitHub blob URL.
-4. Update Issue body checklist.
-5. Set Status → Done and close the Issue (after review/skeptic per project policy).
+2. Commit + **push**, then `ghp.py doc <N> <path>`. That checks the blob and comments the absolute URL. Do not also call `gh api --jq`.
+3. Update Issue body checklist.
+4. `ghp.py done <N>` after review or skeptic, per project policy. That sets Done and closes the Issue.
 
 ## Exemption
 

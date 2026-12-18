@@ -33,7 +33,7 @@ Do not journal a typo caught and fixed in the same edit, or an environment flake
 ```text
 ### F-NNN short class name
 - kind: code | process | venture
-- area: file globs where the class bites ("-" = whole repo)
+- area: file globs where the class bites ("-" = not a file; `--diff` skips it, `--all` lists it)
 - symptom: what was observed
 - root_cause: why it happened
 - fix: what closed this instance

@@ -15,9 +15,8 @@ allowed-tools:
 
 ## Steps
 
-1. `git remote -v` → `owner/repo`. Load project-local IDs (project number, field IDs).
-2. Search duplicates: `gh issue list --repo <owner>/<repo> --state open`.
-3. Create if needed:
+1. Запускать из корня репозитория. `ghp.py` читает `ghp.json` сам, id полей вручную не резолвить.
+2. Записать тело во временный файл. Дальше одна команда `ghp.py create`: она ищет открытый Issue с тем же заголовком, создаёт карточку и ставит колонку. Отдельные `gh issue list`, `gh issue create` и `gh project item-add` после неё не запускать.
 
 ```powershell
 $body = @'
@@ -35,16 +34,9 @@ $body = @'
 - Results: <will be linked after completion>
 '@
 $body | Set-Content -NoNewline -Encoding utf8 $env:TEMP\issue_body.txt
-gh issue create --repo <owner>/<repo> --title "Title" --body-file $env:TEMP\issue_body.txt
+python C:\Git\github-projects-workflow\scripts\ghp.py create "Title" --body-file $env:TEMP\issue_body.txt --status Todo
 Remove-Item $env:TEMP\issue_body.txt
 ```
 
-4. Add to board:
-
-```powershell
-gh project item-add <N> --owner <OWNER> --url <issue-url> --format json
-```
-
-5. Set Priority/Size if the project has those fields (`gh project item-edit`).
-6. Leave Status at **Todo** or set **Ready** if acceptance criteria are already clear.
-7. Return Issue number + URL. Do not set In Progress until work starts.
+3. `--status Ready`, если критерии приёмки уже можно выполнять. Priority и Size через `item-list` не искать.
+4. Вернуть номер Issue и URL из вывода команды. In Progress не ставить, пока работа не началась.

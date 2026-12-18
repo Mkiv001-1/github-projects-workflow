@@ -31,7 +31,7 @@ Project-local override (IDs, repo, skeptic policy) — в
 2. **Абсолютные blob-URL** в комментариях. Relative `docs/foo.md` = мёртвая ссылка.
 3. **Push → verify → comment.** Комментарий со ссылкой до push = 404.
 4. **Body checklist = статус; comments = история.** После фазы — обновить `- [ ]` в body.
-5. **Issue сразу на board** после create (`gh project item-add`).
+5. **Issue сразу на board.** Это делает `ghp.py create`, отдельный `item-add` не нужен.
 6. **Board Status — канонический WIP-сигнал.** Каждая фаза двигает Status.
 
 ## Status (семантика)
@@ -122,17 +122,19 @@ $body = @'
 ...
 '@
 $body | Set-Content -NoNewline -Encoding utf8 $env:TEMP\issue_body.txt
-gh issue create --repo <owner>/<repo> --title "Title" --body-file $env:TEMP\issue_body.txt
+python C:\Git\github-projects-workflow\scripts\ghp.py create "Title" --body-file $env:TEMP\issue_body.txt --status Todo
 Remove-Item $env:TEMP\issue_body.txt
 ```
 
 ## Phase 1: CREATE / IDENTIFY
 
-1. Search open issues (`gh issue list --repo … --state open`).
-2. Match exists → use it. Else create (body template ниже).
-3. `gh project item-add <N> --owner <OWNER> --url <issue-url>`
-4. Verify item on board; set Priority/Size if project has those fields.
-5. Status = **Todo** или **Ready** (если спека уже полная). Не In Progress, пока работа не началась.
+Одна команда из корня репозитория. Она находит открытый Issue с тем же заголовком, кладёт карточку на доску и ставит колонку. Повторный `gh issue list` и `gh project item-add` после неё не запускать.
+
+```powershell
+python C:\Git\github-projects-workflow\scripts\ghp.py create "Title" --body-file $env:TEMP\issue_body.txt --status Todo
+```
+
+`--status Ready`, если критерии приёмки уже можно выполнять. Не In Progress, пока работа не началась. Priority и Size этой командой не ставятся и через `item-list` не ищутся.
 
 **HARD GATE:** без Issue **и** board item — не начинать реализацию.
 
@@ -182,26 +184,17 @@ Canonical skills, hooks, gates, reviewer prompts и project role definitions н�
 
 1. Записать `.md` (путь — по соглашению проекта: `docs/implementation/`, `docs/decisions/`, …).
 2. **Commit + push** на remote default branch.
-3. Verify:
+3. Одна команда проверяет файл на origin и пишет комментарий с абсолютным URL. Отдельный `gh api --jq` не вызывать.
 
 ```powershell
-gh api repos/<owner>/<repo>/contents/<path> --jq ".html_url"
+python C:\Git\github-projects-workflow\scripts\ghp.py doc <NUM> <path>
 ```
 
-4. Comment с **абсолютным** URL:
-
-```
-https://github.com/<owner>/<repo>/blob/main/<path>
-```
-
-(или `/blob/<sha>/…` для permanent link).
-
-5. Verify comment: `gh issue view <num> --comments`
-6. Обновить body checklist.
+4. Обновить body checklist.
 
 ## Phase 4: REVIEW / SKEPTIC
 
-0. Status → **In review** (Review).
+0. Status → **In review**.
 1. Skeptic: **обязателен**, если project-local policy так говорит, или задача — experiment/research.
    Иначе — self-review / human review по AGENTS.md проекта.
 2. Вердикт → comment (+ `.md` если есть), checklist обновить.
@@ -254,16 +247,7 @@ Required missing files are errors. Conditional missing files use exact `ABSENT`/
 | FAIL / split | **Todo** / **Ready** | reopen or new issue |
 | Waiting | **Blocked** | comment with reason |
 
-Перед close: body checklist полностью отмечен; Status=Done **и** issue closed вместе.
-
-## Set Status (snippet)
-
-```powershell
-gh project item-edit --id $itemId --project-id $PROJECT_ID `
-  --field-id $STATUS_FIELD_ID --single-select-option-id $OPTION_ID
-```
-
-Option IDs — только из project-local ids file.
+Перед close: body checklist полностью отмечен; Status=Done **и** issue closed вместе. Колонка ставится `ghp.py done`, не ручным `item-edit`.
 
 ## Common pitfalls
 
@@ -273,7 +257,7 @@ Option IDs — только из project-local ids file.
 | Relative path in comment | Absolute blob URL |
 | Comment before push | Push + verify contents API, then comment |
 | Comments only, body stale | Update body checklist each phase |
-| Issue not on board | `item-add` immediately after create |
+| Issue not on board | `ghp.py create` (повтор безопасен) |
 | Status stuck on Backlog/Todo while working | Set In Progress at Phase 2 |
 | Invented Status columns | Checklist + milestones instead |
 | `git add -A` | Explicit file list |

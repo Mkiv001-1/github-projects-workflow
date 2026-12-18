@@ -38,10 +38,7 @@ def parse_entries(path):
         eid, name, body = m.group(1), m.group(2).strip(), m.group(3)
         area_m = re.search(r"^- area:\s*(.+)$", body, re.M)
         raw = area_m.group(1).strip() if area_m else "-"
-        if raw.startswith("-") or raw.strip("`") == "-":
-            areas = ["**"]
-        else:
-            areas = re.findall(r"`([^`]+)`", raw) or [raw]
+        areas = parse_areas(raw)
         prev = re.search(r"^- prevention:\s*(.+)$", body, re.M)
         state = re.search(r"^- prevention_state:\s*(.+)$", body, re.M)
         entries.append({
@@ -53,6 +50,22 @@ def parse_entries(path):
             "source": path,
         })
     return entries
+
+
+def parse_areas(raw):
+    """Globs in backticks. A bare '-' is not a file match.
+
+    `--diff` then skips that class. `--all` still lists it. Matching every
+    changed file is how five station classes were reprinted on each edit.
+    """
+    bare = raw.strip().strip("`").strip()
+    if bare == "-" or bare == "":
+        return []
+    found = [part.strip() for part in re.findall(r"`([^`]+)`", raw)]
+    found = [part for part in found if part and part != "-"]
+    if found:
+        return found
+    return [raw]
 
 
 def matches(path, pattern):

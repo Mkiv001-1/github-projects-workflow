@@ -14,32 +14,11 @@ allowed-tools:
 ## Steps
 
 1. Ensure the `.md` file exists, is committed, and **pushed** to the remote default branch.
-2. Verify the file is on the remote:
+2. One command checks the file on origin and comments the absolute URL. Do not call `gh api --jq` as well.
 
 ```powershell
-gh api repos/<owner>/<repo>/contents/<path> --jq ".html_url"
+python C:\Git\github-projects-workflow\scripts\ghp.py doc <num> <path>
 ```
 
-If this errors — push first. Do not comment yet.
-
-3. Comment with absolute URL:
-
-```powershell
-$msg = @'
-## Progress Update — <date>
-
-### What was done
-- …
-
-### Results
-https://github.com/<owner>/<repo>/blob/main/<path>
-
-### Git
-- SHA: `<full-sha>`
-- Branch: `main`
-'@
-gh issue comment <num> --repo <owner>/<repo> --body $msg
-```
-
-4. Verify: `gh issue view <num> --repo <owner>/<repo> --comments`
-5. Update the Issue body checklist to match reality.
+If this errors — push first. The comment is not posted until the blob exists.
+3. Update the Issue body checklist to match reality.

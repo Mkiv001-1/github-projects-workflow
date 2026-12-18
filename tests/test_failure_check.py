@@ -37,8 +37,8 @@ def test_parse_and_match(tmp_path):
     entries = parse_entries(str(path))
     assert [e["id"] for e in entries] == ["F-001", "W-001"]
     matched = hits(entries, ["contracts/foo.py"])
-    assert [e["id"] for e in matched] == ["F-001", "W-001"]
-    assert hits(entries, ["docs/readme.md"])[0]["id"] == "W-001"
+    assert [e["id"] for e in matched] == ["F-001"]
+    assert hits(entries, ["docs/readme.md"]) == []
 
 
 def test_missing_index_exits(tmp_path, monkeypatch):

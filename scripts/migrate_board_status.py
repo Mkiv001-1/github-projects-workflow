@@ -12,6 +12,7 @@ Unknown extra options stay after Done so items on them are not dropped.
 Config: --owner/--repo/--project, else ghp.json or .devin/ghp.json in cwd.
 """
 
+import argparse
 import json
 import os
 import subprocess
@@ -58,17 +59,17 @@ def gh(*args, check=True, input_bytes=None):
     return r
 
 
-def load_config():
+def load_config(args):
     cfg = {}
     for path in ("ghp.json", os.path.join(".devin", "ghp.json")):
         if os.path.isfile(path):
             cfg = json.load(open(path, encoding="utf-8"))
             break
-    owner = cfg.get("owner")
-    repo = cfg.get("repo")
-    project = cfg.get("project")
+    owner = args.owner or cfg.get("owner")
+    repo = args.repo or cfg.get("repo")
+    project = args.project if args.project is not None else cfg.get("project")
     if not (owner and project):
-        die("need owner and project in ghp.json or .devin/ghp.json")
+        die("need owner and project: --owner/--project or ghp.json")
     return owner, repo, int(project)
 
 
@@ -108,6 +109,31 @@ def plan_options(existing):
             "description": opt.get("description") or "",
         })
     return ordered, rename
+
+
+def items_needing_reset(before, rename, id_by_old, new_opts):
+    """Cards whose column was renamed or whose option id was dropped.
+
+    Two old names that collapse onto one canon column (Todo and Backlog)
+    both stay in `rename`. The kept id is the one still in `new_opts`.
+    A card on the dropped id is included so it is moved, not left unset.
+    """
+    pending = []
+    for it in before:
+        content = it.get("content") or {}
+        num = content.get("number")
+        old = it.get("status")
+        if not num or not old:
+            continue
+        new_name = rename.get(old, old)
+        opt = next((o for o in new_opts if o["name"].lower() == str(new_name).lower()), None)
+        if not opt:
+            pending.append((it, None, old, new_name))
+            continue
+        if id_by_old.get(old) == opt["id"] and old == new_name:
+            continue
+        pending.append((it, opt, old, new_name))
+    return pending
 
 
 def already(existing, ordered):
@@ -179,9 +205,20 @@ def apply_field(field_id, ordered):
     return data["data"]["updateProjectV2Field"]["projectV2Field"]["options"]
 
 
-def main():
-    apply = "--apply" in sys.argv
-    owner, _repo, number = load_config()
+def parse_args(argv):
+    p = argparse.ArgumentParser(description="Set a board Status field to the six canon columns.")
+    p.add_argument("--owner")
+    p.add_argument("--repo")
+    p.add_argument("--project", type=int)
+    p.add_argument("--apply", action="store_true")
+    p.add_argument("--field-only", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    return p.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    owner, _repo, number = load_config(args)
     node = project_node(owner, number)
     field = status_field(node)
     existing = field["options"]
@@ -195,10 +232,10 @@ def main():
     if already(existing, ordered):
         print("already canonical")
         return
-    if not apply:
+    if not args.apply:
         print("dry-run (pass --apply to mutate)")
         return
-    if "--field-only" in sys.argv:
+    if args.field_only:
         new_opts = apply_field(field["id"], ordered)
         print("live:  ", ", ".join(o["name"] for o in new_opts))
         print("field-only: item statuses not rewritten")
@@ -211,31 +248,19 @@ def main():
     # Re-read ids. Renames need item updates when GitHub minted new ids
     # or the display name changed.
     id_by_old = {o["name"]: o["id"] for o in existing}
-    id_by_new = {o["name"]: o["id"] for o in new_opts}
-    need = False
-    for old_name, new_name in rename.items():
-        if old_name != new_name or id_by_old.get(old_name) != id_by_new.get(new_name):
-            need = True
-    if not need:
+    pending = items_needing_reset(before, rename, id_by_old, new_opts)
+    if not pending:
         print("option ids kept; item statuses left in place")
         for opt in new_opts:
             print(f"  {opt['name']} {opt['id']}")
         return
-    # Name changed, or ids regenerated: set every item from the snapshot.
+    # Name changed, ids regenerated, or two old columns collapsed into one.
     field_id = status_field(project_node(owner, number))["id"]
     n = 0
-    for it in before:
-        content = it.get("content") or {}
-        num = content.get("number")
-        old = it.get("status")
-        if not num or not old:
-            continue
-        new_name = rename.get(old, old)
-        opt = next((o for o in new_opts if o["name"].lower() == new_name.lower()), None)
+    for it, opt, old, new_name in pending:
+        num = (it.get("content") or {}).get("number")
         if not opt:
             print(f"  skip #{num}: {old}")
-            continue
-        if id_by_old.get(old) == opt["id"] and old == new_name:
             continue
         gh("project", "item-edit", "--id", it["id"], "--project-id", node["id"],
            "--field-id", field_id, "--single-select-option-id", opt["id"])
