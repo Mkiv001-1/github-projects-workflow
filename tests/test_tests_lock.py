@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -318,10 +319,46 @@ def msys_path(path):
     return "/" + text[0].lower() + text[2:]
 
 
+def git_bash():
+    r"""Resolve Git Bash, not any bash.
+
+    `bash` on PATH is often the WSL stub
+    (``%LOCALAPPDATA%\\Microsoft\\WindowsApps\\bash.exe``), which has no
+    `powershell` and cannot run this test's command. Returns
+    ``(path_or_None, seen_paths)`` so the skip message can name what was
+    found instead.
+    """
+    seen = []
+    for cand in (
+        shutil.which("bash"),
+        r"C:\Program Files\Git\bin\bash.exe",
+        r"C:\Program Files (x86)\Git\bin\bash.exe",
+    ):
+        if not cand or cand in seen or not os.path.exists(cand):
+            continue
+        seen.append(cand)
+        try:
+            probe = subprocess.run(
+                [cand, "-c", "uname -s"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if probe.returncode == 0 and re.match(r"(MSYS|MINGW)", probe.stdout.strip()):
+            return cand, seen
+    return None, seen
+
+
 def test_git_bash_invocation(tmp_path):
-    bash = shutil.which("bash")
+    bash, seen = git_bash()
     if not bash:
-        pytest.skip("Git Bash not on PATH")
+        pytest.skip(
+            "Git Bash not found (needs MSYS/MINGW); existing bash: "
+            + (", ".join(seen) if seen else "none")
+        )
     command = (
         "powershell -NoProfile -ExecutionPolicy Bypass "
         f"-File {msys_path(SCRIPT)} -Who bash-test -Project fixture -- cmd //c \"echo bash-ok\""
