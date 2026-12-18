@@ -73,7 +73,7 @@ Use when project policy requires skeptic (always, or experiments/research only).
      commit as the rework). The rework commit MUST re-run the probes that
      caught the findings AND the suite covering the touched area — not
      only the new fix.
-   - **FAIL** → Status Backlog/Ready or new Issue
+   - **FAIL** → Status Todo or Ready, or a new Issue
 
 ## Finding IDs
 

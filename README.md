@@ -1,11 +1,11 @@
 # github-projects-workflow
 
-Devin / Cursor plugin: единый GitHub Projects lifecycle для всех репозиториев под `D:\Git`.
+Devin / Cursor plugin: единый GitHub Projects lifecycle для всех репозиториев под `C:\Git`.
 
 ## What It Does
 
 - Mandatory Issue + board tracking before implementation
-- Board Status as WIP signal (Backlog/Todo → Ready → In Progress → Blocked|In review → Done)
+- Board Status, fixed order: Todo → Ready → In Progress → Blocked → In review → Done
 - Progress docs with **absolute** URLs after push+verify
 - Body checklist = status; comments = history
 - Skeptic review when project policy requires it
@@ -25,7 +25,7 @@ Devin / Cursor plugin: единый GitHub Projects lifecycle для всех р
 devin plugins install Mkiv001-1/github-projects-workflow
 ```
 
-## For every D:\Git project
+## For every C:\Git project
 
 1. Keep this repo as **canon** (`C:\git\github-projects-workflow`).
 2. In each project, add a **thin** local skill with repo/project IDs only:
@@ -47,14 +47,14 @@ MCP github optional; do not depend on it.
 
 ## Status semantics
 
-| Status | Meaning |
-|--------|---------|
-| Backlog / Todo | On board, not ready or not started |
-| Ready | Spec clear — can start |
-| In Progress | Actively working |
-| Blocked | Waiting on operator / external gate |
-| In review / Review | Review or skeptic |
-| Done | Finished + usually issue closed |
+| # | Status | Meaning |
+|---|--------|---------|
+| 1 | Todo | On board, acceptance criteria still open |
+| 2 | Ready | Spec clear — can start |
+| 3 | In Progress | Actively working |
+| 4 | Blocked | Waiting on a person or an external gate |
+| 5 | In review | Self-review or skeptic |
+| 6 | Done | Finished, and the issue is closed with evidence |
 
 **Ready ≠ Done.**
 

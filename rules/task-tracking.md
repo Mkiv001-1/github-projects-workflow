@@ -15,6 +15,10 @@ Before any implementation (code, configs, multi-step changes):
 
 Canonical lifecycle: `skills/github-projects-workflow/SKILL.md` in this plugin,
 plus project-local IDs under the repo's `.devin/skills/`.
+Roles: `agents/ROSTER.md`. Failure journal: `skills/failure-journal`.
+
+Status on every board, including a new one, in this order: Todo, Ready,
+In Progress, Blocked, In review, Done.
 
 ## When work completes
 

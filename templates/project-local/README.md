@@ -30,14 +30,18 @@ Read canon first; below is identity + policy only.
 
 ## Status name mapping
 
-| Role (canon) | Local name | Option ID |
-|--------------|------------|-----------|
-| Backlog | … | … |
-| Ready | … | … |
-| In Progress | … | … |
-| Blocked | … | … |
-| In review | … | … |
-| Done | … | … |
+Names match the canon. Fill option ids after `ghp.py fields`. Do not rename columns.
+
+| Status | Option ID |
+|--------|-----------|
+| Todo | … |
+| Ready | … |
+| In Progress | … |
+| Blocked | … |
+| In review | … |
+| Done | … |
+
+Also add `docs/failures/INDEX.md` (empty index is valid) and point `AGENTS.md` at `agents/ROSTER.md`.
 
 ## Policy
 

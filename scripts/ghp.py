@@ -105,11 +105,14 @@ def project_items(owner, num):
 
 
 def find_item(owner, num, issue_num, retries=10):
+    """Return (item, items). One item-list per try. Read paths pass retries=1."""
+    items = []
     for i in range(retries):
-        for it in project_items(owner, num):
+        items = project_items(owner, num)
+        for it in items:
             # content=None for deleted items, no number for drafts
             if (it.get("content") or {}).get("number") == issue_num:
-                return it
+                return it, items
         if i < retries - 1:
             time.sleep(1.5)
     die(f"issue #{issue_num} not on project {num} after {retries} tries")
@@ -146,19 +149,39 @@ def resolve_status(opts, status_name):
     return None
 
 
+def warn_wip(owner, proj_num, items=None):
+    """Print when In Progress exceeds the canon limit of 2. Never fatal.
+
+    Pass items already fetched in this command. A second item-list is
+    another full board read and is how a status check turns into a loop.
+    """
+    if items is None:
+        try:
+            items = project_items(owner, proj_num)
+        except SystemExit:
+            print("ghp: warning: could not count In Progress", file=sys.stderr)
+            return
+    count = sum(1 for it in items if (it.get("status") or "").lower() == "in progress")
+    if count > 2:
+        print(f"ghp: warning: {count} items In Progress; limit is 2", file=sys.stderr)
+
+
 def set_status(owner, proj_num, proj_id, issue_num, status_name):
     opts, field_id = status_options(owner, proj_id)
     opt_id = resolve_status(opts, status_name)
     if not opt_id:
         die(f"status '{status_name}' not found; options: {', '.join(opts)}")
-    item = find_item(owner, proj_num, issue_num)
+    item, items = find_item(owner, proj_num, issue_num)
     gh("project", "item-edit", "--project-id", proj_id, "--id", item["id"],
        "--field-id", field_id, "--single-select-option-id", opt_id)
     print(f"#{issue_num} status -> {status_name}")
+    if "progress" in status_name.lower():
+        warn_wip(owner, proj_num, items)
 
 
 def show_status(owner, proj_num, issue_num):
-    item = find_item(owner, proj_num, issue_num, retries=1)
+    """One item-list. Prints one line. Does not retry with another query shape."""
+    item, _items = find_item(owner, proj_num, issue_num, retries=1)
     print(f"#{issue_num} status: {item.get('status') or '(not set)'}")
 
 
@@ -270,6 +293,8 @@ def cmd_board(owner, proj_num, only=None):
             continue
         c = it["content"]
         print(f"#{c.get('number','?'):<4} {st:<12} {c.get('title','')[:75]}")
+    if not only:
+        warn_wip(owner, proj_num, items)
 
 
 def cmd_doc(owner, repo, num, path, text):
@@ -570,7 +595,7 @@ def main():
     s.add_argument("--set", "-s", dest="set_name",
                    help="alias for positional NAME (agents keep trying it)")
 
-    for name, st in (("start", "In Progress"), ("review", "Review"),
+    for name, st in (("start", "In Progress"), ("review", "In review"),
                      ("block", "Blocked")):
         x = sub.add_parser(name); x.add_argument("num", type=int); x.set_defaults(_st=st)
 

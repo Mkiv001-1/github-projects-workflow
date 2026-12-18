@@ -13,9 +13,14 @@ EVERY non-trivial session MUST track work via GitHub Projects.
 4. **REVIEW** — Skeptic / self-review per project policy. Status = In review.
 5. **VERDICT** — Status = Done + close Issue with evidence.
 
+## Roles and journal
+
+Roster: `agents/ROSTER.md`. One session, one role. Failure classes: `skills/failure-journal`. Workstation classes are `docs/failures/STATION.md` (`W-NNN`); each project keeps `docs/failures/INDEX.md` (`F-NNN`).
+
 ## Hard Rules
 
 - No implementation without linked Issue **and** project board item.
+- Status columns, in order: Todo, Ready, In Progress, Blocked, In review, Done.
 - Board Status is the WIP signal; keep ≤2 In Progress.
 - Ready = can start; Done = finished (not the same).
 - Absolute blob URLs only; verify remote file before commenting.

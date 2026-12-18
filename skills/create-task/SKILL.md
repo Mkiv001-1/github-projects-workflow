@@ -1,6 +1,6 @@
 ---
 name: create-task
-description: Create a GitHub Issue for the current task, add it to the project board, set Ready/Backlog
+description: Create a GitHub Issue for the current task, add it to the project board, set Ready or Todo
 triggers:
   - user
   - model
@@ -46,5 +46,5 @@ gh project item-add <N> --owner <OWNER> --url <issue-url> --format json
 ```
 
 5. Set Priority/Size if the project has those fields (`gh project item-edit`).
-6. Leave Status at **Backlog** or set **Ready** if acceptance criteria are already clear.
+6. Leave Status at **Todo** or set **Ready** if acceptance criteria are already clear.
 7. Return Issue number + URL. Do not set In Progress until work starts.

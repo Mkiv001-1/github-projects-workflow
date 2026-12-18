@@ -1,7 +1,7 @@
 ---
 name: github-projects-workflow
 description: >-
-  Canonical GitHub Projects lifecycle for all D:\Git repos. Use when creating,
+  Canonical GitHub Projects lifecycle for all C:\Git repos. Use when creating,
   searching, updating, or closing tasks; transitioning board Status; documenting
   progress; or auditing project state. gh CLI is PRIMARY.
 triggers:
@@ -17,9 +17,10 @@ allowed-tools:
   - run_subagent
 ---
 
-# GitHub Projects Workflow — canonical (D:\Git)
+# GitHub Projects Workflow — canonical (C:\Git)
 
-Единый lifecycle для всех репозиториев под `D:\Git`.
+Единый lifecycle для всех репозиториев под `C:\Git`.
+Роли и приоритет: `agents/ROSTER.md`. Журнал классов: `skills/failure-journal`.
 Project-local override (IDs, repo, skeptic policy) — в
 `.devin/skills/github-projects-workflow/` или `.devin/skills/github-project/`
 конкретного репо. **Сначала читай project-local `ids` / identity, потом этот канон.**
@@ -35,16 +36,18 @@ Project-local override (IDs, repo, skeptic policy) — в
 
 ## Status (семантика)
 
-Рекомендуемые колонки (имена на доске могут отличаться — см. project-local mapping):
+Колонки Status фиксированы для каждой доски, включая новую. Имена и порядок:
 
-| Role | Когда | Типичные имена |
-|------|--------|----------------|
-| **Backlog** | На доске, спека сырая / не приоритет | Backlog, Todo |
-| **Ready** | Критерии ясны, можно брать | Ready |
-| **In Progress** | Активная работа | In progress, In Progress |
-| **Blocked** | Ждём оператора / внешний гейт | Blocked |
-| **In review** | Ревью / skeptic | In review, Review |
-| **Done** | Закрыто с доказательством | Done |
+| # | Status | Когда |
+|---|--------|--------|
+| 1 | **Todo** | На доске, критерии ещё не собраны |
+| 2 | **Ready** | Критерии ясны, можно брать |
+| 3 | **In Progress** | Активная работа |
+| 4 | **Blocked** | Ждём человека или внешний гейт |
+| 5 | **In review** | Самопроверка или скептик |
+| 6 | **Done** | Закрыто с доказательством |
+
+Других колонок Status нет. Старые имена при миграции переименовываются: Backlog → Todo, Review → In review, `In progress` → `In Progress`. Локальный адаптер хранит option id этих шести имён, а не другие названия.
 
 **Ready ≠ Done.** Ready = «можно начинать»; Done = «уже закончили» (+ обычно issue closed).
 
@@ -70,11 +73,19 @@ Milestones группируют backlog, это не Status.
 python <canon>/scripts/ghp.py board | create | status | start | check | link | doc | review | block | done | fields
 ```
 
-Ручные команды ниже — fallback и для понимания протокола.
+Статус одной карточки — одна команда, один ответ, стоп:
+
+```bash
+python <canon>/scripts/ghp.py status <N>
+```
+
+Печатает одну строку `#N status: In Progress`. Если строка уже есть, не вызывать `gh api` ещё раз, не перебирать `fields=`, `fields[]=` и список полей через запятую, не писать цикл на Python вокруг того же вопроса. Повтор с другим написанием параметра — класс W-004.
+
+Ручные `gh project item-list` ниже не используются, чтобы найти одну карточку. `ghp.py` уже делает один `item-list` и не повторяет его ради счётчика WIP.
 
 ## Status precondition и migration
 
-Полный canonical lifecycle требует board statuses для ролей **In Progress**, **In review/Review**, **Blocked**, **Done** (плюс Backlog/Todo/Ready по локальной схеме). Если нужного status option нет, команда должна fail loudly. Не эмулировать статус через comments/labels/title — это создаёт второй расходящийся источник состояния.
+Полный lifecycle требует все шесть колонок выше. Если нужной нет, команда завершается с ошибкой. Не подменять Status комментарием, лейблом или заголовком.
 
 Preflight перед использованием полного lifecycle на новой/непроверенной доске:
 
@@ -82,25 +93,25 @@ Preflight перед использованием полного lifecycle на 
 python scripts/ghp.py fields
 ```
 
-Если опций не хватает, миграция выполняется только как отдельное operator-approved изменение:
+Если колонок не хватает или имена старые, миграция — отдельная Issue:
 
-1. Query current Status options; preserve exact existing set/order.
-2. Prepare merged target set by appending only missing canonical options; never overwrite with a partial list.
-3. Show operator exact before/after and get approval — `updateProjectV2Field` replaces the full single-select option list.
-4. Apply through API or UI.
-5. Verify `ghp fields` / `gh project field-list` before continuing.
-6. Record the migration in the implementation issue.
+```text
+python scripts/migrate_board_status.py --dry-run
+python scripts/migrate_board_status.py --apply
+```
+
+Скрипт шлёт полный список опций (так устроен `updateProjectV2Field`) в каноническом порядке, сохраняя id существующих колонок. Неизвестная лишняя колонка остаётся в конце, чтобы не обнулить карточки. После `--apply` сверить `ghp fields` и записать новые option id в адаптер проекта.
 
 `ghp rounds --escalate` may post escalation evidence even if board mutation fails; такой случай не считается успешным переводом в Blocked.
 
 ## PowerShell (Windows)
 
 Не использовать `gh ... --jq '…|…'` — `|` ломается в PowerShell.
-Паттерн:
+Статус и перевод колонки — `ghp.py` из каталога репозитория, не ручной разбор JSON:
 
 ```powershell
-$items = gh project item-list <N> --owner <OWNER> --limit 100 --format json | ConvertFrom-Json
-$itemId = ($items.items | Where-Object { $_.content.number -eq <NUM> }).id
+python C:\Git\github-projects-workflow\scripts\ghp.py status <NUM>
+python C:\Git\github-projects-workflow\scripts\ghp.py start <NUM>
 ```
 
 Issue body / comments — here-string + temp file:
@@ -121,7 +132,7 @@ Remove-Item $env:TEMP\issue_body.txt
 2. Match exists → use it. Else create (body template ниже).
 3. `gh project item-add <N> --owner <OWNER> --url <issue-url>`
 4. Verify item on board; set Priority/Size if project has those fields.
-5. Status = **Backlog** или **Ready** (если спека уже полная). Не In Progress, пока работа не началась.
+5. Status = **Todo** или **Ready** (если спека уже полная). Не In Progress, пока работа не началась.
 
 **HARD GATE:** без Issue **и** board item — не начинать реализацию.
 
@@ -240,7 +251,7 @@ Required missing files are errors. Conditional missing files use exact `ABSENT`/
 |---------|--------|-------|
 | PASS | **Done** | close + evidence comment |
 | NEEDS REWORK | **In Progress** | keep open |
-| FAIL / split | **Backlog** / **Ready** | reopen or new issue |
+| FAIL / split | **Todo** / **Ready** | reopen or new issue |
 | Waiting | **Blocked** | comment with reason |
 
 Перед close: body checklist полностью отмечен; Status=Done **и** issue closed вместе.
