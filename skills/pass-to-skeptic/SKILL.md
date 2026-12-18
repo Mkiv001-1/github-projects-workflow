@@ -66,8 +66,8 @@ Use when project policy requires skeptic (always, or experiments/research only).
 
 6. Skeptic writes verdict `.md` if needed → commit+push → absolute URL comment (`document-progress`).
 
-7. Verdict:
-   - **PASS** → Status Done + close Issue
+7. Verdict (the caller session applies the column, matching `agents/ROSTER.md`):
+   - **PASS** → Status Done + close Issue (`ghp.py done <N>`)
    - **NEEDS REWORK** → Status In Progress. Each finding maps to a journal
      class (bump `instances`/`last seen` or write a new entry in the same
      commit as the rework). The rework commit MUST re-run the probes that
@@ -95,3 +95,21 @@ Rules:
 - If the same finding ID remains unresolved after **2 rework attempts**, the
   next state is `NEEDS DECISION`, not another silent retry.
 - New defects receive new IDs and do not count as repeats of old findings.
+
+## Research skills bridge (`skeptic-review`)
+
+The global `skeptic-review` skill for experiments/research returns domain
+verdicts in Russian (`«есть» / «пограничный» / «пусто» / «опровергнуто» /
+«недействителен»`). `scripts/ghp.py rounds` matches only the canonical
+heading (`HEAD_RE`), so a research verdict published to a GitHub Issue
+MUST start with:
+
+```text
+## Skeptic Review rN — PASS | NEEDS REWORK | FAIL
+```
+
+and carry the domain verdict and its evidence right after the heading.
+Map explicitly: a borderline result is NEEDS REWORK, an invalid experiment
+is FAIL; a null result may be PASS only when the analysis itself is valid.
+Without the canonical heading the round is invisible to the cap/escalation
+logic.

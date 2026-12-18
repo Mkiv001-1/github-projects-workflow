@@ -5,7 +5,7 @@
       "hooks": [
         {
           "type": "command",
-          "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"UserPromptSubmit\", \"additionalContext\": \"GitHub Projects Workflow: Before implementation — Issue + board item required. Set Status In Progress when work starts. Use gh CLI (primary). Absolute blob URLs only after push+verify. Update Issue body checklist each phase.\"}}'"
+          "command": "echo '{\"hookSpecificOutput\": {\"hookEventName\": \"UserPromptSubmit\", \"additionalContext\": \"GitHub Projects Workflow: Before implementation - Issue + board item required. Set Status In Progress when work starts. Use gh CLI (primary). Absolute blob URLs only after push+verify. Update Issue body checklist each phase. First line of every reply: \\u0420\\u043e\\u043b\\u044c: <\\u0438\\u043c\\u044f>. (agents/ROSTER.md).\"}}'"
         }
       ]
     }

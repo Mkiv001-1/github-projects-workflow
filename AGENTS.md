@@ -15,7 +15,7 @@ EVERY non-trivial session MUST track work via GitHub Projects.
 
 ## Roles and journal
 
-Roster: `agents/ROSTER.md`. One session, one role. Failure classes: `skills/failure-journal`. Workstation classes are `docs/failures/STATION.md` (`W-NNN`); each project keeps `docs/failures/INDEX.md` (`F-NNN`).
+Roster: `agents/ROSTER.md`. One session, one role; the first line of every reply is `Роль: <имя>.`. Failure classes: `skills/failure-journal`. Workstation classes are `docs/failures/STATION.md` (`W-NNN`); each project keeps `docs/failures/INDEX.md` (`F-NNN`).
 
 ## Hard Rules
 
