@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from ghp import (
     board_sort_key, column_label, in_progress_count, needs_project_id,
-    resolve_status, resolved_option_name, warn_legacy_status,
+    qualify_repo, resolve_status, resolved_option_name, warn_legacy_status,
 )
 
 TODO_BOARD = {"todo": "id-todo", "in progress": "id-wip", "done": "id-done"}
@@ -115,3 +115,9 @@ def test_canonical_column_does_not_warn(capsys):
     warn_legacy_status("in review")
     warn_legacy_status(None)
     assert capsys.readouterr().err == ""
+
+
+def test_bare_repo_is_qualified_with_owner():
+    assert qualify_repo("Mkiv001-1", "pdf_manager") == "Mkiv001-1/pdf_manager"
+    assert qualify_repo("Mkiv001-1", "Mkiv001-1/pdf_manager") == "Mkiv001-1/pdf_manager"
+    assert qualify_repo(None, "pdf_manager") == "pdf_manager"

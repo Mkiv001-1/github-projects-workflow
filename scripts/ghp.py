@@ -89,6 +89,13 @@ def gh(*args, check=True):
     return r
 
 
+def qualify_repo(owner, repo):
+    """gh --repo needs OWNER/NAME; adapters may store a bare repo name."""
+    if repo and owner and "/" not in repo:
+        return f"{owner}/{repo}"
+    return repo
+
+
 def load_config(args):
     cfg = {}
     for p in ("ghp.json", os.path.join(".devin", "ghp.json")):
@@ -100,7 +107,7 @@ def load_config(args):
     project = args.project or cfg.get("project") or os.environ.get("GHP_PROJECT")
     if not (owner and repo and project):
         die("need owner/repo/project: flags, ghp.json (.devin/), or GHP_* env")
-    return owner, repo, int(project)
+    return owner, qualify_repo(owner, repo), int(project)
 
 
 def project_id(owner, num):
