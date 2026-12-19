@@ -84,6 +84,9 @@ MCP github optional; do not depend on it.
 | ps1-encoding gate | `scripts/ps1_gate.py` (PreToolUse hook) |
 | RSI safe gate | `scripts/rsi_safe_gate.py` (project PreToolUse hook) |
 | WSL payload runner | `scripts/wsl-run.sh` |
+| WSL bridge and runners | `scripts/ops/wsl_run.{ps1,sh}`, `scripts/ops/wsl_python.sh`, `scripts/ops/wsl_pytest.sh` |
+| Remote ops skill | `skills/remote-ops/` |
+| Provenance | `docs/sources.md` |
 | Hooks template | `templates/project-local/hooks.v1.json` |
 
 ## Toolkit — `scripts/ghp.py`
