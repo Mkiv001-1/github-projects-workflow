@@ -52,6 +52,18 @@ legacy-имена `Backlog`/`Review`; таблицы Status сверены с ж
 `repo`, а `ghp.py` передавал его в `gh --repo` без owner. `qualify_repo()`
 (commit `0c29c8b`) склеивает `OWNER/REPO`; тест добавлен.
 
+## Push tail (owner-approved, 2026-12-19)
+
+По решению владельца запушены ahead-коммиты из чистых репо:
+
+| Репо | Коммиты | Результат |
+|---|---|---|
+| `aw2000rev` | `d83ccee` | pushed `main` `f2027a4..d83ccee` |
+| `pdf_manager` | `05e065b`, `293f85e` | pushed `main` `235c397..293f85e` |
+| `shared_trading_system` | `4b468a9` | rebased на `69747305`, pushed как `cb5c1d7b` |
+
+`book_global` и `job search` не пушились: грязное дерево (в `book_global` два файла с line-ending churn и untracked `references/`; в `job search` правки hook-quoting, `.gitignore`, tracker, `prompts/`, tailored resume). `i-have-adhd` не пушился: публичный upstream.
+
 ## Локальные коммиты без push
 
 Репозитории с ahead-хвостами/грязным деревом или политикой «без разрешения не пушить»:
