@@ -1,10 +1,10 @@
 """Tests for `ghp.py create` idempotency: existence-check by exact title
 among open issues + orphan-reporting on follow-up failure.
 
-Ported from shared_trading_system #617 when its vendored ghp.py was
-removed (canon is the only copy). Same pattern as test_ghp_status.py:
-gh-touching seams monkeypatched (`gh`, `project_items`, `set_status`,
-`cmd_link`). No network.
+Issue operations go through `gh api` (REST core quota) because
+`gh issue *` uses GraphQL, shared with Projects. Same pattern as
+test_ghp_status.py: gh-touching seams monkeypatched (`gh`,
+`project_items`, `set_status`, `cmd_link`). No network.
 """
 
 import json
@@ -29,8 +29,8 @@ def _resp(stdout: str, stderr: str = "") -> SimpleNamespace:
     return SimpleNamespace(returncode=0, stdout=stdout, stderr=stderr)
 
 
-def _issue_list(items: list[dict]) -> SimpleNamespace:
-    return _resp(json.dumps(items))
+def _issues_json(items: list[dict]) -> SimpleNamespace:
+    return _resp("\n".join(json.dumps(x) for x in items))
 
 
 def _item(num: int) -> dict:
@@ -39,13 +39,19 @@ def _item(num: int) -> dict:
 
 URL7 = "https://github.com/o/r/issues/7"
 URL9 = "https://github.com/o/r/issues/9"
+CREATED_JSON = json.dumps({"number": 9, "html_url": URL9})
+
+
+def issue(num: int, title: str = "", url: str | None = None) -> dict:
+    return {"number": num, "title": title or f"t{num}",
+            "html_url": url or f"u{num}"}
 
 
 def _patch(
     monkeypatch: pytest.MonkeyPatch,
     *,
     open_issues: list[dict],
-    create_stdout: str | None = None,
+    create_json: str | None = CREATED_JSON,
     board: list[dict] | None = None,
     fail_on: tuple[str, ...] = (),
 ) -> tuple[list[tuple], list[tuple], list[tuple]]:
@@ -59,11 +65,11 @@ def _patch(
         gh_calls.append(args)
         if fail_on and args[: len(fail_on)] == fail_on:
             raise SystemExit(1)
-        if args[:2] == ("issue", "list"):
-            return _issue_list(open_issues)
-        if args[:2] == ("issue", "create"):
-            assert create_stdout is not None, "unexpected issue create"
-            return _resp(create_stdout)
+        if args[:1] == ("api",) and args[1].startswith("repos/o/r/issues?"):
+            return _issues_json(open_issues)
+        if args[:4] == ("api", "-X", "POST", "repos/o/r/issues"):
+            assert create_json is not None, "unexpected issue create"
+            return _resp(create_json)
         if args[:2] == ("project", "item-add"):
             return _resp("")
         raise AssertionError(f"unexpected gh call {args}")
@@ -85,17 +91,14 @@ def test_fresh_create_full_flow(
 ) -> None:
     calls, st, _ = _patch(
         monkeypatch,
-        open_issues=[{"number": 5, "title": "Other", "url": "u5"}],
-        create_stdout="https://github.com/o/r/issues/9\n",
+        open_issues=[issue(5, "Other", "u5")],
         board=[],
     )
     ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T"))
     assert URL9 in capsys.readouterr().out
-    assert [c[:2] for c in calls] == [
-        ("issue", "list"),
-        ("issue", "create"),
-        ("project", "item-add"),
-    ]
+    assert calls[0][:1] == ("api",) and calls[0][1].startswith("repos/o/r/issues?")
+    assert calls[1][:4] == ("api", "-X", "POST", "repos/o/r/issues")
+    assert calls[2][:2] == ("project", "item-add")
     assert st == [("o", "o/r", 2, "pid", 9, "Todo")]
 
 
@@ -106,13 +109,13 @@ def test_reuse_existing_on_board(
 ) -> None:
     calls, st, _ = _patch(
         monkeypatch,
-        open_issues=[{"number": 7, "title": "T", "url": URL7}],
+        open_issues=[issue(7, "T", URL7)],
         board=[_item(7)],
     )
     ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T"))
     out = capsys.readouterr().out
     assert "reusing" in out and URL7 in out
-    assert all(c[:2] != ("issue", "create") for c in calls)
+    assert all(c[:4] != ("api", "-X", "POST", "repos/o/r/issues") for c in calls)
     assert all(c[:2] != ("project", "item-add") for c in calls)
     assert st == []  # no --status -> existing issue's status preserved
 
@@ -121,7 +124,7 @@ def test_reuse_existing_on_board(
 def test_reuse_with_explicit_status(monkeypatch: pytest.MonkeyPatch) -> None:
     _, st, _ = _patch(
         monkeypatch,
-        open_issues=[{"number": 7, "title": "T", "url": URL7}],
+        open_issues=[issue(7, "T", URL7)],
         board=[_item(7)],
     )
     ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T", status="Ready"))
@@ -132,7 +135,7 @@ def test_reuse_with_explicit_status(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_reuse_not_on_board_adds_item(monkeypatch: pytest.MonkeyPatch) -> None:
     calls, st, _ = _patch(
         monkeypatch,
-        open_issues=[{"number": 7, "title": "T", "url": URL7}],
+        open_issues=[issue(7, "T", URL7)],
         board=[],
     )
     ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T"))
@@ -145,22 +148,18 @@ def test_reuse_not_on_board_adds_item(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_similar_title_creates_new(monkeypatch: pytest.MonkeyPatch) -> None:
     calls, _, _ = _patch(
         monkeypatch,
-        open_issues=[{"number": 5, "title": "TX", "url": "u5"}],
-        create_stdout=URL9 + "\n",
+        open_issues=[issue(5, "TX", "u5")],
         board=[],
     )
     ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T"))
-    assert any(c[:2] == ("issue", "create") for c in calls)
+    assert any(c[:4] == ("api", "-X", "POST", "repos/o/r/issues") for c in calls)
 
 
 # 5. Two open dups with same title -> reuse the lowest number
 def test_reuse_picks_lowest_number(monkeypatch: pytest.MonkeyPatch) -> None:
     _, st, _ = _patch(
         monkeypatch,
-        open_issues=[
-            {"number": 12, "title": "T", "url": "u12"},
-            {"number": 7, "title": "T", "url": URL7},
-        ],
+        open_issues=[issue(12, "T", "u12"), issue(7, "T", URL7)],
         board=[_item(7)],
     )
     ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T", status="Ready"))
@@ -171,12 +170,7 @@ def test_reuse_picks_lowest_number(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_orphan_warning_on_set_status_failure(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _patch(
-        monkeypatch,
-        open_issues=[],
-        create_stdout=URL9 + "\n",
-        board=[],
-    )
+    _patch(monkeypatch, open_issues=[], board=[])
 
     def boom(*a, **k):
         raise SystemExit(1)
@@ -196,7 +190,6 @@ def test_orphan_warning_on_item_add_failure(
     _patch(
         monkeypatch,
         open_issues=[],
-        create_stdout=URL9 + "\n",
         board=[],
         fail_on=("project", "item-add"),
     )
@@ -211,24 +204,23 @@ def test_orphan_warning_on_item_add_failure(
 def test_epic_link_uses_existing_issue(monkeypatch: pytest.MonkeyPatch) -> None:
     _, _, links = _patch(
         monkeypatch,
-        open_issues=[{"number": 7, "title": "T", "url": URL7}],
+        open_issues=[issue(7, "T", URL7)],
         board=[_item(7)],
     )
     ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T", epic=42))
     assert links == [(42, 7)]
 
 
-# 9. Existence-check queries OPEN issues only (closed dups not reused)
-def test_issue_list_uses_state_open(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls, _, _ = _patch(
-        monkeypatch,
-        open_issues=[],
-        create_stdout=URL9 + "\n",
-        board=[],
-    )
+# 9. Existence-check queries OPEN issues, fully paginated
+def test_issue_list_uses_state_open_and_paginates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls, _, _ = _patch(monkeypatch, open_issues=[], board=[])
     ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T"))
-    list_call = next(c for c in calls if c[:2] == ("issue", "list"))
-    assert "--state" in list_call and "open" in list_call
+    list_call = next(c for c in calls if c[:1] == ("api",)
+                     and c[1].startswith("repos/o/r/issues?"))
+    assert "state=open" in list_call[1]
+    assert "--paginate" in list_call
 
 
 # 10. `issue create` itself dies -> propagates WITHOUT the orphan warning
@@ -239,7 +231,7 @@ def test_create_failure_has_no_orphan_warning(
         monkeypatch,
         open_issues=[],
         board=[],
-        fail_on=("issue", "create"),
+        fail_on=("api", "-X", "POST", "repos/o/r/issues"),
     )
     with pytest.raises(SystemExit) as e:
         ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T"))
@@ -254,7 +246,7 @@ def test_reuse_failure_reports_existing_url(
 ) -> None:
     _patch(
         monkeypatch,
-        open_issues=[{"number": 7, "title": "T", "url": URL7}],
+        open_issues=[issue(7, "T", URL7)],
         board=[_item(7)],
     )
 
@@ -268,36 +260,21 @@ def test_reuse_failure_reports_existing_url(
     assert URL7 in err
 
 
-# 12. URL extraction: noise around the URL; last wins
-def test_url_extraction_noise_and_last_wins(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _, st, _ = _patch(
-        monkeypatch,
-        open_issues=[],
-        create_stdout=(
-            "Warning: see https://github.com/o/r/issues/3 first\n"
-            "https://github.com/o/r/issues/9\n"
-        ),
-        board=[],
-    )
-    ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T"))
-    assert st == [("o", "o/r", 2, "pid", 9, "Todo")]
-
-
-def test_url_extraction_failure_dies_with_dump(
+# 12. create reads number and url from the REST JSON response
+def test_create_reads_json_response(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _patch(
-        monkeypatch,
-        open_issues=[],
-        create_stdout="totally unexpected output",
-        board=[],
-    )
-    with pytest.raises(SystemExit):
+    _patch(monkeypatch, open_issues=[], board=[])
+    ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T"))
+    assert URL9 in capsys.readouterr().out
+
+
+def test_create_malformed_json_dies(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _patch(monkeypatch, open_issues=[], board=[], create_json="not json")
+    with pytest.raises(ValueError):
         ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T"))
-    err = capsys.readouterr().err
-    assert "totally unexpected output" in err
 
 
 # 13. content=None / no number items -> skipped, not AttributeError
@@ -312,15 +289,25 @@ def test_find_item_skips_null_content() -> None:
     assert items == [{"content": None}, _item(9)]
 
 
-# 14. Existence-check guard: exactly --limit results -> die (truncation
-# would make the check unreliable)
-def test_issue_list_limit_guard(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+# 14. all_issues parses paginated JSONL and skips blank lines
+def test_all_issues_parses_jsonl(monkeypatch: pytest.MonkeyPatch) -> None:
+    out = "\n".join(json.dumps(x) for x in [{"number": 1}, {"number": 2}]) + "\n\n"
+    monkeypatch.setattr(ghp, "gh", lambda *a, **k: _resp(out))
+    assert [i["number"] for i in ghp.all_issues("o/r")] == [1, 2]
+
+
+# 15. issue_create sends the body as a file, never as an inline argument
+def test_issue_create_posts_body_from_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    full = [
-        {"number": i, "title": f"t{i}", "url": f"u{i}"} for i in range(500)
-    ]
-    _patch(monkeypatch, open_issues=full, board=[])
-    with pytest.raises(SystemExit):
-        ghp.cmd_create("o", "o/r", 2, "pid", _args(title="T"))
-    assert "--limit 500" in capsys.readouterr().err
+    body = tmp_path / "body.md"
+    body.write_text("Привет", encoding="utf-8")
+    calls: list[tuple] = []
+
+    def fake_gh(*args, check=True):
+        calls.append(args)
+        return _resp(CREATED_JSON)
+
+    monkeypatch.setattr(ghp, "gh", fake_gh)
+    assert ghp.issue_create("o/r", "T", body_file=str(body)) == (9, URL9)
+    assert f"body=@{body}" in calls[0]

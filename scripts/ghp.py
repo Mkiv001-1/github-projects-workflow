@@ -364,32 +364,77 @@ def show_status(owner, repo, proj_num, issue_num):
     print(f"#{issue_num} status: {current or '(not set)'}")
 
 
-def issue_body(repo, num):
-    r = gh("issue", "view", str(num), "--repo", repo, "--json", "body", "-q", ".body")
-    return r.stdout
-
-
-def edit_body(repo, num, body):
+# `gh issue *` in gh 2.102 talks to GraphQL, the same quota as Projects.
+# Everything issue-related goes through `gh api` (REST core) instead.
+def _tmp_text(text):
     import tempfile
     fd, path = tempfile.mkstemp(suffix=".md", text=True)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(body)
+        f.write(text)
+    return path
+
+
+def issue_get(repo, num, jq='.body // ""'):
+    """One issue field via REST, not `gh issue view` (GraphQL)."""
+    return gh("api", f"repos/{repo}/issues/{num}", "-q", jq).stdout
+
+
+def issue_body(repo, num):
+    return issue_get(repo, num)
+
+
+def edit_body(repo, num, body):
+    path = _tmp_text(body)
     try:
-        gh("issue", "edit", str(num), "--repo", repo, "--body-file", path)
+        gh("api", "-X", "PATCH", f"repos/{repo}/issues/{num}",
+           "-F", f"body=@{path}")
     finally:
         os.unlink(path)
+
+
+def issue_comment(repo, num, body=None, file=None):
+    """Comment via REST; inline text goes through a UTF-8 temp file."""
+    tmp = file is None
+    path = _tmp_text(body or "") if tmp else file
+    try:
+        gh("api", "-X", "POST", f"repos/{repo}/issues/{num}/comments",
+           "-F", f"body=@{path}")
+    finally:
+        if tmp:
+            os.unlink(path)
+
+
+def issue_create(repo, title, body=None, body_file=None):
+    """-> (number, url) from the REST response: no URL scraping."""
+    tmp = body_file is None
+    path = _tmp_text(body or "") if tmp else body_file
+    try:
+        r = gh("api", "-X", "POST", f"repos/{repo}/issues",
+               "-f", f"title={title}", "-F", f"body=@{path}")
+    finally:
+        if tmp:
+            os.unlink(path)
+    data = json.loads(r.stdout)
+    return data["number"], data["html_url"]
+
+
+def issue_close(repo, num):
+    gh("api", "-X", "PATCH", f"repos/{repo}/issues/{num}", "-f", "state=closed")
+
+
+def all_issues(repo, state="open"):
+    """Every issue of the repo (REST, fully paginated). PRs are excluded:
+    the issues endpoint returns pull requests too."""
+    r = gh("api", f"repos/{repo}/issues?state={state}&per_page=100",
+           "--paginate", "--jq", ".[] | select(.pull_request == null)")
+    return [json.loads(line) for line in r.stdout.splitlines() if line.strip()]
 
 
 def find_open_issue_by_title(repo, title):
     """-> {number,url} | None: exact title match among OPEN issues.
     Multiple hits (pre-existing dups) -> lowest number (the original)."""
-    r = gh("issue", "list", "--repo", repo, "--state", "open",
-           "--json", "number,title,url", "--limit", "500")
-    items = json.loads(r.stdout)
-    # TODO: switch to `gh api --paginate` when open issues approach the cap
-    if len(items) >= 500:  # silent truncation -> check unreliable
-        die("issue list hit --limit 500 — existence check unreliable")
-    hits = [it for it in items if it["title"] == title]
+    hits = [{"number": it["number"], "url": it["html_url"]}
+            for it in all_issues(repo) if it.get("title") == title]
     return min(hits, key=lambda it: it["number"]) if hits else None
 
 
@@ -403,19 +448,7 @@ def cmd_create(owner, repo, proj_num, proj_id, a):
         num, url = existing["number"], existing["url"]
         print(f"create: #{num} already exists (same title) — reusing {url}")
     else:
-        args = ["issue", "create", "--repo", repo, "--title", a.title]
-        if a.body_file:
-            args += ["--body-file", a.body_file]
-        elif a.body:
-            args += ["--body", a.body]
-        else:
-            args += ["--body", ""]
-        r = gh(*args)
-        urls = re.findall(r"(https://\S+/issues/(\d+))", r.stdout)
-        if not urls:
-            die(f"cannot parse issue URL: stdout={r.stdout!r} "
-                f"stderr={r.stderr!r}")
-        url, num = urls[-1][0], int(urls[-1][1])  # created URL is last
+        num, url = issue_create(repo, a.title, a.body, a.body_file)
     try:
         # One list. A second list happens only after item-add, when the
         # card was absent from this snapshot and has to appear.
@@ -497,15 +530,15 @@ def cmd_doc(owner, repo, num, path, text, ref=None):
             f"(push -> verify -> comment)")
     url = r.stdout.strip()
     body = f"{text or 'Docs'}: {url}"
-    gh("issue", "comment", str(num), "--repo", repo, "--body", body)
+    issue_comment(repo, num, body=body)
     print(f"#{num} <- {url}")
 
 
 def cmd_done(owner, repo, proj_num, proj_id, num, comment_file):
     if comment_file:
-        gh("issue", "comment", str(num), "--repo", repo, "--body-file", comment_file)
+        issue_comment(repo, num, file=comment_file)
     set_status(owner, repo, proj_num, proj_id, num, "Done")
-    gh("issue", "close", str(num), "--repo", repo)
+    issue_close(repo, num)
     print(f"#{num} Done + closed")
 
 
@@ -577,9 +610,7 @@ def issue_comments(repo, num):
 
 def issue_state(repo, num):
     """-> 'OPEN' | 'CLOSED' | ... — dies (SystemExit) on gh failure."""
-    r = gh("issue", "view", str(num), "--repo", repo,
-           "--json", "state", "-q", ".state")
-    return r.stdout.strip().upper()
+    return issue_get(repo, num, jq=".state").strip().upper()
 
 
 def cmd_rounds(owner, repo, proj_num, proj_id, num, cap, escalate):
@@ -619,8 +650,7 @@ def cmd_rounds(owner, repo, proj_num, proj_id, num, cap, escalate):
                 print("warn: board escalation failed: could not set Blocked; "
                       "only the escalation comment/evidence path may still succeed")
             try:
-                gh("issue", "comment", str(num), "--repo", repo,
-                   "--body", f"**Round cap:** {msg}")
+                issue_comment(repo, num, body=f"**Round cap:** {msg}")
                 print(f"#{num} escalation comment posted")
             except SystemExit:
                 print("warn: escalation comment failed")
@@ -702,9 +732,10 @@ def analyze_board(items, issues, now_ts, stale_days=14):
 
 def cmd_janitor(owner, repo, proj_num, proj_id, fix, stale_days):
     items = project_items(owner, proj_num)
-    r = gh("issue", "list", "--repo", repo, "--state", "all",
-           "--limit", "500", "--json", "number,title,state,updatedAt")
-    issues = {x["number"]: x for x in json.loads(r.stdout)}
+    issues = {x["number"]: {"state": (x.get("state") or "").upper(),
+                            "updatedAt": x.get("updated_at"),
+                            "title": x.get("title")}
+              for x in all_issues(repo, "all")}
     f = analyze_board(items, issues, time.time(), stale_days)
 
     print(f"janitor: {len(items)} board items, {len(issues)} issues")
@@ -854,7 +885,7 @@ def main():
     elif a.cmd == "link":
         cmd_link(repo, a.epic, a.task)
     elif a.cmd == "comment":
-        gh("issue", "comment", str(a.num), "--repo", repo, "--body-file", a.file)
+        issue_comment(repo, a.num, file=a.file)
         print(f"#{a.num} commented")
     elif a.cmd == "doc":
         cmd_doc(owner, repo, a.num, a.path, a.text, a.ref)
