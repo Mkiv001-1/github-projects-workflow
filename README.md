@@ -75,6 +75,8 @@ MCP github optional; do not depend on it.
 | Task scope rule | `rules/task-scope-control.md` |
 | Rule | `rules/task-tracking.md` |
 | Project starter | `templates/project-local/` |
+| New-project skeleton | `templates/new-project/` |
+| Project bootstrap | `scripts/bootstrap.ps1` |
 | Lifecycle CLI | `scripts/ghp.py` |
 | Evidence fingerprint helper | `scripts/review_fingerprint.py` |
 | Windows agent test lock | `scripts/tests-lock.ps1` + `docs/agent-test-lock.md` |

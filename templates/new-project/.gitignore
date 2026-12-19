@@ -1,0 +1,13 @@
+# secrets and local state
+.env
+.env.*
+*.env
+*.db
+*.db-*
+logs/
+
+# tool caches
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/

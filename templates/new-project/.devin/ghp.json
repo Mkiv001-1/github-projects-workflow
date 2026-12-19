@@ -1,0 +1,5 @@
+{
+  "owner": "{{OWNER}}",
+  "repo": "{{OWNER}}/{{REPO}}",
+  "project": "{{PROJECT}}"
+}
