@@ -70,6 +70,9 @@ MCP github optional; do not depend on it.
 | Create task | `skills/create-task/` |
 | Document | `skills/document-progress/` |
 | Skeptic pass | `skills/pass-to-skeptic/` |
+| Idea capture | `skills/idea-capture/` |
+| Subagent handoff | `skills/subagent-handoff/` |
+| Task scope rule | `rules/task-scope-control.md` |
 | Rule | `rules/task-tracking.md` |
 | Project starter | `templates/project-local/` |
 | Lifecycle CLI | `scripts/ghp.py` |
@@ -156,9 +159,9 @@ payload-as-file (`--body-file`, `-F body=@file`, `wsl-run.sh`).
 
 ## Version
 
-0.3.0 — `ghp.py` lifecycle CLI (name-resolved statuses, race-safe item-add,
-epic tasklists, verified doc comments) plus forgiving-CLI update: `status`
-read-path + `--set`, idempotent `create`, `content=None` guards, comments
-fetch without `--slurp` (gh < 2.48), alias candidate lists (Todo/Backlog,
-Review/In review), informational round-cap on closed issues; F-008/ps1
-PreToolUse gate scripts + hooks template.
+0.4.0 — reconciled canon: six fixed board columns + role roster
+(`agents/ROSTER.md`), failure journal, canon shared skills (`idea-capture`,
+`subagent-handoff`, `task-scope-control` rule), UTF-8 no-BOM body templates,
+two-level PreToolUse gates (`f008_gate`/`ps1_gate` station-global +
+project `rsi_safe_gate`), `ghp.py doc --ref`, legacy-status warnings,
+`failure_check` git guard, fuller `canon_lint`.
