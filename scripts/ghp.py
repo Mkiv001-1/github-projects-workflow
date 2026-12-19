@@ -182,22 +182,57 @@ def content_of(it):
     return it.get("content") or {}
 
 
-def find_item(owner, num, issue_num, retries=10, preset=None):
-    """Return (item, items). One item-list per try. Read paths pass retries=1.
+def item_by_issue(owner, repo, proj_num, issue_num):
+    """One card via the issue's own projectItems: ~2 GraphQL points.
 
-    preset is a list already fetched in this command. When the issue is in
-    it, no second item-list runs.
+    -> {id, status, content:{number}} | None when the issue is not on the
+    project. A full item-list costs about one point per board row, so this
+    direct query is the cheap path for a single card. The project is
+    matched by number: one issue can sit on several boards.
+    """
+    owner_name, repo_name = repo.split("/", 1)
+    q = """query($owner:String!,$name:String!,$issue:Int!){
+      rateLimit{cost remaining resetAt}
+      repository(owner:$owner,name:$name){issue(number:$issue){
+        projectItems(first:50){nodes{id project{number}
+          fieldValues(first:50){nodes{
+            ... on ProjectV2ItemFieldSingleSelectValue{
+              name field{... on ProjectV2SingleSelectField{name}}}}}}}}}}"""
+    r = gh("api", "graphql", "-f", f"query={q}",
+           "-F", f"owner={owner_name}", "-F", f"name={repo_name}",
+           "-F", f"issue={issue_num}")
+    data = json.loads(r.stdout) if r.stdout else {}
+    debug_rate_limit(data)
+    nodes = ((((data.get("data") or {}).get("repository") or {})
+              .get("issue") or {}).get("projectItems") or {}).get("nodes") or []
+    for n in nodes:
+        if (n.get("project") or {}).get("number") != proj_num:
+            continue
+        status = ""
+        for fv in (n.get("fieldValues") or {}).get("nodes") or []:
+            if ((fv.get("field") or {}).get("name") or "").lower() == STATUS_FIELD_NAME:
+                status = fv.get("name") or ""
+        return {"id": n["id"], "status": status, "content": {"number": issue_num}}
+    return None
+
+
+def find_item(owner, repo, num, issue_num, retries=10, preset=None):
+    """Return (item, items). Read paths pass retries=1.
+
+    preset is a board list already fetched in this command: when the issue
+    is in it, no network read runs. Otherwise the card is queried by issue
+    number (item_by_issue) instead of re-reading the whole board; items is
+    then None, and callers that need WIP counting read the board once.
+    Retries cover the item-add -> lookup race.
     """
     if preset is not None:
         for it in preset:
             if content_of(it).get("number") == issue_num:
                 return it, preset
-    items = []
     for i in range(retries):
-        items = project_items(owner, num)
-        for it in items:
-            if content_of(it).get("number") == issue_num:
-                return it, items
+        it = item_by_issue(owner, repo, num, issue_num)
+        if it:
+            return it, None
         if i < retries - 1:
             time.sleep(1.5)
     die(f"issue #{issue_num} not on project {num} after {retries} tries")
@@ -306,14 +341,14 @@ def column_label(resolved, fallback):
     return labels.get(resolved, fallback)
 
 
-def set_status(owner, proj_num, proj_id, issue_num, status_name, preset=None):
+def set_status(owner, repo, proj_num, proj_id, issue_num, status_name, preset=None):
     opts, field_id = status_options(owner, proj_id)
     opt_id = resolve_status(opts, status_name)
     if not opt_id:
         die(f"status '{status_name}' not found; options: {', '.join(opts)}")
     resolved = resolved_option_name(opts, opt_id)
     warn_legacy_status(resolved)
-    item, items = find_item(owner, proj_num, issue_num, preset=preset)
+    item, items = find_item(owner, repo, proj_num, issue_num, preset=preset)
     gh("project", "item-edit", "--project-id", proj_id, "--id", item["id"],
        "--field-id", field_id, "--single-select-option-id", opt_id)
     print(f"#{issue_num} status -> {column_label(resolved, status_name)}")
@@ -321,9 +356,9 @@ def set_status(owner, proj_num, proj_id, issue_num, status_name, preset=None):
         warn_wip(owner, proj_num, items, override_num=issue_num)
 
 
-def show_status(owner, proj_num, issue_num):
-    """One item-list. Prints one line. Does not retry with another query shape."""
-    item, _items = find_item(owner, proj_num, issue_num, retries=1)
+def show_status(owner, repo, proj_num, issue_num):
+    """One targeted lookup. Prints one line. Does not retry with another query shape."""
+    item, _items = find_item(owner, repo, proj_num, issue_num, retries=1)
     current = item.get("status") or ""
     warn_legacy_status(current.strip().lower())
     print(f"#{issue_num} status: {current or '(not set)'}")
@@ -392,7 +427,7 @@ def cmd_create(owner, repo, proj_num, proj_id, a):
         # reuse: don't clobber status unless --status given explicitly
         status = a.status or ("Todo" if not existing else None)
         if status:
-            set_status(owner, proj_num, proj_id, num, status, preset=preset)
+            set_status(owner, repo, proj_num, proj_id, num, status, preset=preset)
         if a.epic:
             cmd_link(repo, a.epic, num)
     except SystemExit:
@@ -469,7 +504,7 @@ def cmd_doc(owner, repo, num, path, text, ref=None):
 def cmd_done(owner, repo, proj_num, proj_id, num, comment_file):
     if comment_file:
         gh("issue", "comment", str(num), "--repo", repo, "--body-file", comment_file)
-    set_status(owner, proj_num, proj_id, num, "Done")
+    set_status(owner, repo, proj_num, proj_id, num, "Done")
     gh("issue", "close", str(num), "--repo", repo)
     print(f"#{num} Done + closed")
 
@@ -578,7 +613,7 @@ def cmd_rounds(owner, repo, proj_num, proj_id, num, cap, escalate):
                f"escalate to human; do NOT launch another rework cycle")
         if escalate:
             try:
-                set_status(owner, proj_num, proj_id, num, "Blocked")
+                set_status(owner, repo, proj_num, proj_id, num, "Blocked")
                 print(f"#{num} -> Blocked")
             except SystemExit:
                 print("warn: board escalation failed: could not set Blocked; "
@@ -807,11 +842,11 @@ def main():
     elif a.cmd == "status":
         name = a.name or a.set_name
         if name is None:
-            show_status(owner, proj_num, a.num)
+            show_status(owner, repo, proj_num, a.num)
         else:
-            set_status(owner, proj_num, pid, a.num, name)
+            set_status(owner, repo, proj_num, pid, a.num, name)
     elif a.cmd in ("start", "review", "block"):
-        set_status(owner, proj_num, pid, a.num, a._st)
+        set_status(owner, repo, proj_num, pid, a.num, a._st)
     elif a.cmd == "done":
         cmd_done(owner, repo, proj_num, pid, a.num, a.comment_file)
     elif a.cmd == "check":
