@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-from failure_check import hits, parse_entries
+from failure_check import hits, is_git_worktree, parse_entries
 
 
 SAMPLE = """
@@ -50,3 +50,23 @@ def test_missing_index_exits(tmp_path, monkeypatch):
         assert exc.code == 2
     else:
         raise AssertionError("expected exit 2")
+
+
+def test_diff_outside_git_exits_with_hint(tmp_path, monkeypatch):
+    journal = tmp_path / "docs" / "failures"
+    journal.mkdir(parents=True)
+    (journal / "INDEX.md").write_text(SAMPLE, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    from failure_check import main
+    try:
+        main(["failure_check.py", "--diff"])
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("expected exit 2")
+
+
+def test_is_git_worktree(tmp_path):
+    repo = Path(__file__).resolve().parent.parent
+    assert is_git_worktree(str(repo)) is True
+    assert is_git_worktree(str(tmp_path)) is False

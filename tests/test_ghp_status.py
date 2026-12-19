@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from ghp import (
     board_sort_key, column_label, in_progress_count, needs_project_id,
-    resolve_status, resolved_option_name,
+    resolve_status, resolved_option_name, warn_legacy_status,
 )
 
 TODO_BOARD = {"todo": "id-todo", "in progress": "id-wip", "done": "id-done"}
@@ -95,3 +95,23 @@ def test_status_read_does_not_need_a_project_view():
 def test_sparse_board_does_not_emulate_missing_review_status():
     assert resolve_status(TODO_BOARD, "review") is None
     assert resolve_status(TODO_BOARD, "blocked") is None
+
+
+def test_legacy_backlog_column_warns_and_names_todo(capsys):
+    warn_legacy_status("backlog")
+    err = capsys.readouterr().err
+    assert "legacy" in err
+    assert "Todo" in err
+
+
+def test_legacy_review_column_warns_and_names_in_review(capsys):
+    warn_legacy_status("review")
+    err = capsys.readouterr().err
+    assert "legacy" in err
+    assert "In review" in err
+
+
+def test_canonical_column_does_not_warn(capsys):
+    warn_legacy_status("in review")
+    warn_legacy_status(None)
+    assert capsys.readouterr().err == ""

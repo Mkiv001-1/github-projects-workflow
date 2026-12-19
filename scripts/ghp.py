@@ -23,7 +23,9 @@ Subcommands:
   check NUM PATTERN               tick first unchecked "- [ ]" line matching
   link EPIC TASK                  append "- [ ] #TASK" under ## Sub-tasks
   comment NUM --file F            add comment
-  doc NUM PATH [--text S]         verify blob on origin/main, comment URL
+  doc NUM PATH [--text S] [--ref REF]
+                                  verify blob on origin (default branch or
+                                  REF), comment URL
   rounds NUM [--cap N] [--escalate]
                                   count Skeptic Review verdicts on NUM;
                                   exit 2 when NEEDS REWORK >= cap (def 6)
@@ -55,6 +57,23 @@ STATUS_ALIASES = {
     "todo": ["todo", "backlog"], "backlog": ["backlog", "todo"],
     "ready": ["ready"], "done": ["done"],
 }
+# Non-canonical column names still resolvable on unmigrated boards, with
+# the canon name they stand for. Resolution warns; it never stays silent.
+LEGACY_STATUS = {"backlog": "Todo", "review": "In review"}
+
+
+def legacy_status(resolved):
+    """Canon name a legacy column stands for, or None."""
+    return LEGACY_STATUS.get(resolved or "")
+
+
+def warn_legacy_status(resolved):
+    canon = legacy_status(resolved)
+    if not canon:
+        return
+    print(f"ghp: warning: board column '{resolved.capitalize()}' is legacy; "
+          f"canon requires '{canon}' (run scripts/migrate_board_status.py --dry-run)",
+          file=sys.stderr)
 
 
 def die(msg, code=1):
@@ -226,6 +245,7 @@ def set_status(owner, proj_num, proj_id, issue_num, status_name, preset=None):
     if not opt_id:
         die(f"status '{status_name}' not found; options: {', '.join(opts)}")
     resolved = resolved_option_name(opts, opt_id)
+    warn_legacy_status(resolved)
     item, items = find_item(owner, proj_num, issue_num, preset=preset)
     gh("project", "item-edit", "--project-id", proj_id, "--id", item["id"],
        "--field-id", field_id, "--single-select-option-id", opt_id)
@@ -237,7 +257,9 @@ def set_status(owner, proj_num, proj_id, issue_num, status_name, preset=None):
 def show_status(owner, proj_num, issue_num):
     """One item-list. Prints one line. Does not retry with another query shape."""
     item, _items = find_item(owner, proj_num, issue_num, retries=1)
-    print(f"#{issue_num} status: {item.get('status') or '(not set)'}")
+    current = item.get("status") or ""
+    warn_legacy_status(current.strip().lower())
+    print(f"#{issue_num} status: {current or '(not set)'}")
 
 
 def issue_body(repo, num):
@@ -360,10 +382,17 @@ def cmd_board(owner, proj_num, only=None):
         warn_wip(owner, proj_num, items)
 
 
-def cmd_doc(owner, repo, num, path, text):
-    r = gh("api", f"repos/{repo}/contents/{path}", "-q", ".html_url", check=False)
+def default_branch(repo):
+    return gh("api", f"repos/{repo}", "-q", ".default_branch").stdout.strip()
+
+
+def cmd_doc(owner, repo, num, path, text, ref=None):
+    ref = ref or default_branch(repo)
+    r = gh("api", "--method", "GET", f"repos/{repo}/contents/{path}",
+           "-f", f"ref={ref}", "-q", ".html_url", check=False)
     if r.returncode != 0 or "blob" not in r.stdout:
-        die(f"{path} not found on origin — push first (push -> verify -> comment)")
+        die(f"{path} not found on origin at '{ref}' — push first "
+            f"(push -> verify -> comment)")
     url = r.stdout.strip()
     body = f"{text or 'Docs'}: {url}"
     gh("issue", "comment", str(num), "--repo", repo, "--body", body)
@@ -689,6 +718,7 @@ def main():
 
     o = sub.add_parser("doc"); o.add_argument("num", type=int); o.add_argument("path")
     o.add_argument("--text")
+    o.add_argument("--ref", help="branch or sha to verify (default: repo default branch)")
 
     jn = sub.add_parser("janitor")
     jn.add_argument("--fix", action="store_true",
@@ -723,7 +753,7 @@ def main():
         gh("issue", "comment", str(a.num), "--repo", repo, "--body-file", a.file)
         print(f"#{a.num} commented")
     elif a.cmd == "doc":
-        cmd_doc(owner, repo, a.num, a.path, a.text)
+        cmd_doc(owner, repo, a.num, a.path, a.text, a.ref)
     elif a.cmd == "rounds":
         cmd_rounds(owner, repo, proj_num, pid, a.num, a.cap, a.escalate)
     elif a.cmd == "janitor":

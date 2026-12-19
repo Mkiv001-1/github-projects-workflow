@@ -103,6 +103,8 @@ python scripts/migrate_board_status.py --apply
 
 Скрипт шлёт полный список опций (так устроен `updateProjectV2Field`) в каноническом порядке, сохраняя id существующих колонок. Неизвестная лишняя колонка остаётся в конце, чтобы не обнулить карточки. После `--apply` сверить `ghp fields` и записать новые option id в адаптер проекта.
 
+Legacy имена `Backlog` / `Review` на непромигрированной доске `ghp.py` ещё резолвит, но печатает предупреждение в stderr (`ghp: warning: board column 'Backlog' is legacy; canon requires 'Todo'`). Тихой подмены нет: канон требует шесть колонок, миграция — `scripts/migrate_board_status.py`.
+
 `ghp rounds --escalate` may post escalation evidence even if board mutation fails; такой случай не считается успешным переводом в Blocked.
 
 ## PowerShell (Windows)
@@ -186,7 +188,7 @@ Canonical skills, hooks, gates, reviewer prompts и project role definitions н�
 ## Phase 3: DOCUMENT
 
 1. Записать `.md` (путь — по соглашению проекта: `docs/implementation/`, `docs/decisions/`, …).
-2. **Commit + push** на remote default branch. PR-режим: в репозитории с обязательным PR (например, `book_global`) артефакт коммитится и пушится в feature-ветку до мержа; комментарий ссылается на blob URL этой ветки (`https://github.com/<owner>/<repo>/blob/<branch>/<path>`), после мержа URL перепроверяется на default branch. `ghp.py doc` без `--ref` проверяет default branch, поэтому до мержа файл ветки проверяется contents API с `?ref=<branch>`.
+2. **Commit + push** на remote default branch. PR-режим: в репозитории с обязательным PR (например, `book_global`) артефакт коммитится и пушится в feature-ветку до мержа; комментарий ссылается на blob URL этой ветки (`https://github.com/<owner>/<repo>/blob/<branch>/<path>`), после мержа URL перепроверяется на default branch. `ghp.py doc --ref <branch_or_sha>` проверяет файл именно в этой ветке (без `--ref` — default branch репозитория).
 3. Одна команда проверяет файл на origin и пишет комментарий с абсолютным URL. Отдельный `gh api --jq` не вызывать.
 
 ```powershell

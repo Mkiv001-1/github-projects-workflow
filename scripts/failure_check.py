@@ -6,7 +6,8 @@ Usage (from the project root):
     python <canon>/scripts/failure_check.py --all
     python <canon>/scripts/failure_check.py FILE [FILE...]
 
-Exit 2 when the project journal docs/failures/INDEX.md is missing.
+Exit 2 when the project journal docs/failures/INDEX.md is missing, or when
+--diff runs outside a git worktree (use --all or FILE... there).
 Matches are printed and do not fail the process.
 """
 
@@ -80,6 +81,14 @@ def matches(path, pattern):
     return False
 
 
+def is_git_worktree(root):
+    out = subprocess.run(
+        ["git", "rev-parse", "--is-inside-work-tree"],
+        capture_output=True, text=True, cwd=root,
+    )
+    return out.returncode == 0 and out.stdout.strip() == "true"
+
+
 def diff_files(root):
     files = []
     for argv in (
@@ -130,6 +139,9 @@ def main(argv):
     if args and args[0] == "--root":
         root = args[1]
         args = args[2:]
+    if args and args[0] == "--diff" and not is_git_worktree(root):
+        die(f"{root} is not inside a git worktree: use --all or pass FILE... "
+            f"instead of --diff")
     entries = load(root)
     if not args or args[0] == "--all":
         for entry in entries:
