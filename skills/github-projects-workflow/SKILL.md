@@ -67,7 +67,7 @@ Milestones группируют backlog, это не Status.
 
 Один Python CLI вместо ручных gh-заклинаний. Конфиг — `ghp.json` / `.devin/ghp.json`
 в репо (`{"owner","repo","project"}`), флаги или `GHP_*` env. Status ставится
-**по имени** (option IDs резолвятся живьём), гонка item-add→item-list ретраится,
+**по имени** (option IDs резолвятся живьём), гонка item-add→появление карточки ретраится,
 эпики связываются tasklist'ом `## Sub-tasks`, `doc` гейтит push→verify→comment.
 
 ```bash
@@ -82,7 +82,7 @@ python <canon>/scripts/ghp.py status <N>
 
 Печатает одну строку `#N status: In Progress`. Если строка уже есть, не вызывать `gh api` ещё раз, не перебирать `fields=`, `fields[]=` и список полей через запятую, не писать цикл на Python вокруг того же вопроса. Повтор с другим написанием параметра — класс W-004.
 
-Ручные `gh project item-list` ниже не используются, чтобы найти одну карточку. `ghp.py` уже делает один `item-list` и не повторяет его ради счётчика WIP.
+Ручные `gh project item-list` ниже не используются, чтобы найти одну карточку: `ghp.py` читает её точечным GraphQL-запросом по номеру Issue. Полная доска читается один раз и только там, где нужен подсчёт WIP (переход в `In Progress`).
 
 ## Status precondition и migration
 
