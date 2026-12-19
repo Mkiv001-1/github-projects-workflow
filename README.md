@@ -28,11 +28,15 @@ devin plugins install Mkiv001-1/github-projects-workflow
 ## For every C:\Git project
 
 1. Keep this repo as **canon** (`C:\git\github-projects-workflow`).
-2. In each project, add a **thin** local skill with repo/project IDs only:
-   - `.devin/skills/github-projects-workflow/` (or `github-project/`)
-   - `references/ids.md` — PROJECT_NUM, PROJECT_ID, Status/Priority/Size option IDs
-3. Copy or symlink rule: `.devin/rules/task-tracking.md` → point at this lifecycle.
-4. Reference from project `AGENTS.md` (do not fork the full lifecycle text).
+2. Add `.devin/ghp.json` — the mandatory machine-readable minimum:
+   `{"owner","repo","project"}`. `ghp.py` reads it itself.
+3. Add a **thin** local skill with identity + policy only:
+   - `.devin/skills/github-projects-workflow/SKILL.md` (or `github-project/`) —
+     skeptic policy, artifact paths, WIP, PR branches;
+   - `references/ids.md` — optional raw IDs for manual GraphQL calls, not a
+     second required source when using `ghp.py`.
+4. Copy or symlink rule: `.devin/rules/task-tracking.md` → point at this lifecycle.
+5. Reference from project `AGENTS.md` (do not fork the full lifecycle text).
 
 See `templates/project-local/` for a starter.
 
@@ -73,6 +77,7 @@ MCP github optional; do not depend on it.
 | Windows agent test lock | `scripts/tests-lock.ps1` + `docs/agent-test-lock.md` |
 | F-008 exec gate | `scripts/f008_gate.py` (PreToolUse hook) |
 | ps1-encoding gate | `scripts/ps1_gate.py` (PreToolUse hook) |
+| RSI safe gate | `scripts/rsi_safe_gate.py` (project PreToolUse hook) |
 | WSL payload runner | `scripts/wsl-run.sh` |
 | Hooks template | `templates/project-local/hooks.v1.json` |
 
@@ -134,12 +139,19 @@ smoke command, exit codes, test matrix, and stale-lock runbook:
 
 ## PreToolUse gates (payload corruption classes)
 
-`f008_gate.py` blocks `wsl ... -c` / nested `-c` commands carrying shell
-metacharacters outside single quotes (outer-shell expansion corrupts the
-payload — F-008, 90+ recorded instances). `ps1_gate.py` blocks non-ASCII
-writes to `.ps1/.bat/.cmd/.vbs` (PS 5.1 ANSI-parse breaks them — F-005).
-Install per-repo via `.devin/hooks.v1.json` — see
-`templates/project-local/hooks.v1.json`. Remedy pattern is always
+Two levels:
+
+- **Station-global** (`%APPDATA%\devin\config.json`, wired once): `f008_gate.py`
+  blocks `wsl ... -c` / nested `-c` commands carrying shell metacharacters
+  outside single quotes (outer-shell expansion corrupts the payload — F-008,
+  90+ recorded instances); `ps1_gate.py` blocks non-ASCII writes to
+  `.ps1/.bat/.cmd/.vbs` (PS 5.1 ANSI-parse breaks them — F-005).
+- **Project-level** (`.devin/hooks.v1.json`): only `rsi_safe_gate.py` from the
+  canon path `C:/git/github-projects-workflow/scripts/`; it guards
+  `autoresearch/eval|holdout`. Do not vendor the global gates into every repo.
+
+See `templates/project-local/hooks.v1.json`. Autonomous clones without the
+canon path may vendor a copy under `.devin/scripts/`. Remedy pattern is always
 payload-as-file (`--body-file`, `-F body=@file`, `wsl-run.sh`).
 
 ## Version

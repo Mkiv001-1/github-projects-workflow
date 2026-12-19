@@ -59,8 +59,9 @@ Milestones группируют backlog, это не Status.
 ## Repo identity
 
 1. `git remote -v` → `origin` → `owner/repo`
-2. Project number, `PROJECT_ID`, field/option IDs — **только из project-local ids**
-3. Default branch обычно `main`
+2. `.devin/ghp.json` (или `ghp.json` в корне) — **обязательный машиночитаемый минимум** трекаемого репо: `{"owner","repo","project"}`. `ghp.py` читает его сам.
+3. Project-local `SKILL.md` хранит только политику проекта (skeptic policy, пути артефактов, WIP, PR-ветки). `references/ids.md` с `PROJECT_ID` и option IDs — необязательная справка для ручных GraphQL-вызовов, а не второй обязательный источник при работе через `ghp.py`.
+4. Default branch обычно `main`
 
 ## Toolkit — `scripts/ghp.py` (предпочтительный путь)
 
@@ -114,15 +115,17 @@ python C:\Git\github-projects-workflow\scripts\ghp.py status <NUM>
 python C:\Git\github-projects-workflow\scripts\ghp.py start <NUM>
 ```
 
-Issue body / comments — here-string + temp file:
+Issue body / comments: сначала записать UTF-8 файл **вне репозитория**
+инструментом `write` (UTF-8 без BOM), потом передать путь в `ghp.py`. Не
+прогонять не-ASCII через переменные PowerShell 5.1 (`W-002`) и не использовать
+`Set-Content -Encoding utf8` — PS 5.1 пишет BOM:
 
 ```powershell
-$body = @'
-## Task
-...
-'@
-$body | Set-Content -NoNewline -Encoding utf8 $env:TEMP\issue_body.txt
+# 1. write tool -> $env:TEMP\issue_body.txt  (UTF-8, no BOM, outside the repo)
+# 2. one command:
 python C:\Git\github-projects-workflow\scripts\ghp.py create "Title" --body-file $env:TEMP\issue_body.txt --status Todo
+# comments / verdicts:
+python C:\Git\github-projects-workflow\scripts\ghp.py comment <NUM> --file $env:TEMP\verdict.md
 Remove-Item $env:TEMP\issue_body.txt
 ```
 
@@ -183,7 +186,7 @@ Canonical skills, hooks, gates, reviewer prompts и project role definitions н�
 ## Phase 3: DOCUMENT
 
 1. Записать `.md` (путь — по соглашению проекта: `docs/implementation/`, `docs/decisions/`, …).
-2. **Commit + push** на remote default branch.
+2. **Commit + push** на remote default branch. PR-режим: в репозитории с обязательным PR (например, `book_global`) артефакт коммитится и пушится в feature-ветку до мержа; комментарий ссылается на blob URL этой ветки (`https://github.com/<owner>/<repo>/blob/<branch>/<path>`), после мержа URL перепроверяется на default branch. `ghp.py doc` без `--ref` проверяет default branch, поэтому до мержа файл ветки проверяется contents API с `?ref=<branch>`.
 3. Одна команда проверяет файл на origin и пишет комментарий с абсолютным URL. Отдельный `gh api --jq` не вызывать.
 
 ```powershell
@@ -261,7 +264,8 @@ Required missing files are errors. Conditional missing files use exact `ABSENT`/
 | Status stuck on Backlog/Todo while working | Set In Progress at Phase 2 |
 | Invented Status columns | Checklist + milestones instead |
 | `git add -A` | Explicit file list |
-| bash heredoc in PowerShell | `@'…'@` here-string |
+| bash heredoc in PowerShell | `@'…'@` here-string (ASCII only) |
+| Non-ASCII body through a PS variable / BOM in body file | `write` tool → UTF-8 no-BOM file outside the repo (`W-002`) |
 
 ## Exemption
 

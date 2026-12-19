@@ -38,7 +38,7 @@ Read-side: `python scripts/failure_check.py --diff` from the project root. This 
 - root_cause: the command crosses more than one shell, and each layer parses the same string.
 - fix: write the payload to a file outside the repo and run that file; pass `gh` bodies with `--body-file`.
 - prevention: do not invent another one-liner after a quoting failure. Use a file on the first retry. The counted history is `shared_trading_system` F-008 (293, last seen 2026-11-12).
-- prevention_state: proposed
+- prevention_state: landed(scripts/f008_gate.py; wired globally in %APPDATA%/devin/config.json PreToolUse ^exec$)
 - issues: shared_trading_system F-008
 - instances: 293 (last seen 2026-11-12)
 
@@ -49,7 +49,7 @@ Read-side: `python scripts/failure_check.py --diff` from the project root. This 
 - root_cause: a PowerShell variable or a legacy code page round-trips UTF-8 through cp1252.
 - fix: write UTF-8 to a file and pass that file. Do not put a non-ASCII issue body into a PowerShell variable.
 - prevention: `gh issue edit` and `gh issue create` receive `--body-file` encoded as UTF-8. Counted history: `shared_trading_system` F-001 (11, last seen 2026-11-09) and `crypto_trader_v4` F-017 (5, last seen 2026-11-12).
-- prevention_state: proposed
+- prevention_state: landed(scripts/ps1_gate.py; wired globally in %APPDATA%/devin/config.json PreToolUse ^(write|edit)$)
 - issues: shared_trading_system F-001, crypto_trader_v4 F-017
 - instances: 11 (last seen 2026-11-09)
 
