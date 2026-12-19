@@ -37,6 +37,7 @@ Subcommands:
 
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -81,13 +82,20 @@ def die(msg, code=1):
     sys.exit(code)
 
 
-# A secondary rate limit is transient: GitHub asks for a pause, not a
-# different request, so the call is retried with backoff. A primary limit
-# needs the hourly reset; retrying would only hide it.
+# Transient failures are retried with backoff: GitHub asking for a pause,
+# DNS/connection hiccups, gateway 5xx. A primary rate limit needs the
+# hourly reset - it is only waited out when the reset is seconds away.
 RETRY_MARKERS = ("secondary rate limit", "abuse detection")
+TRANSIENT_MARKERS = (
+    "could not resolve host", "connection reset", "connection timed out",
+    "tls handshake timeout", "i/o timeout", "operation timed out",
+    "http 502", "http 503", "http 504", "bad gateway",
+    "service unavailable", "gateway timeout",
+)
 PRIMARY_MARKERS = ("rate limit exceeded", "rate limit already exceeded")
 RETRY_ATTEMPTS = 5
 RETRY_MAX_WAIT = 60
+PRIMARY_WAIT_CAP = 60
 
 
 def retry_after(stderr):
@@ -96,21 +104,36 @@ def retry_after(stderr):
     return int(m.group(1)) if m else None
 
 
-def rate_limit_hint():
-    """Reset times from the REST endpoint; it answers while GraphQL is spent."""
+def _jitter():
+    """Up to a second of spread: parallel sessions must not retry in lockstep."""
+    return random.uniform(0, 1)
+
+
+def rate_limit_resources():
+    """REST {core, graphql, ...} quota dicts; REST answers while GraphQL is spent."""
     try:
         r = subprocess.run(["gh", "api", "rate_limit"], capture_output=True,
                            text=True, encoding="utf-8", errors="replace")
-        res = json.loads(r.stdout or "{}").get("resources") or {}
-        parts = []
-        for name in ("core", "graphql"):
-            reset = (res.get(name) or {}).get("reset")
-            if reset:
-                at = time.strftime("%H:%M:%S", time.localtime(reset))
-                parts.append(f"{name} resets {at}")
-        return "; ".join(parts)
+        return json.loads(r.stdout or "{}").get("resources") or {}
     except Exception:
-        return ""
+        return {}
+
+
+def rate_limit_reset(res):
+    resets = [(res.get(n) or {}).get("reset") for n in ("core", "graphql")]
+    resets = [x for x in resets if x]
+    return min(resets) if resets else None
+
+
+def rate_limit_hint(res):
+    """Reset times from the REST endpoint; it answers while GraphQL is spent."""
+    parts = []
+    for name in ("core", "graphql"):
+        reset = (res.get(name) or {}).get("reset")
+        if reset:
+            at = time.strftime("%H:%M:%S", time.localtime(reset))
+            parts.append(f"{name} resets {at}")
+    return "; ".join(parts)
 
 
 def gh(*args, check=True, attempts=RETRY_ATTEMPTS):
@@ -118,21 +141,35 @@ def gh(*args, check=True, attempts=RETRY_ATTEMPTS):
     for attempt in range(1, attempts + 1):
         r = subprocess.run(["gh", *args], capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
-        if r.returncode == 0 or not check:
+        if r.returncode == 0:
             return r
         err = (r.stderr or "").lower()
         secondary = any(m in err for m in RETRY_MARKERS)
-        if not secondary and any(m in err for m in PRIMARY_MARKERS):
-            hint = rate_limit_hint()
+        primary = not secondary and any(m in err for m in PRIMARY_MARKERS)
+        transient = secondary or any(m in err for m in TRANSIENT_MARKERS)
+        if primary:
+            res = rate_limit_resources()
+            reset = rate_limit_reset(res)
+            left = (reset - time.time()) if reset else None
+            if left is not None and left <= PRIMARY_WAIT_CAP and attempt < attempts:
+                pause = int(left) + 2
+                print(f"ghp: primary rate limit, waiting {pause}s for reset",
+                      file=sys.stderr)
+                time.sleep(pause)
+                continue
+            hint = rate_limit_hint(res)
             die(f"gh {' '.join(args)} -> primary rate limit"
                 + (f" ({hint})" if hint else "")
                 + f"\n{r.stderr.strip()}")
-        if attempt == attempts or not secondary:
+        if attempt == attempts or not transient:
+            if not check:
+                return r
             die(f"gh {' '.join(args)} -> {r.returncode}\n{r.stderr.strip()}")
         wait = min(retry_after(r.stderr) or wait, RETRY_MAX_WAIT)
-        print(f"ghp: rate limited, retry {attempt}/{attempts - 1} in {wait}s",
-              file=sys.stderr)
-        time.sleep(wait)
+        pause = wait + _jitter()
+        print(f"ghp: transient error, retry {attempt}/{attempts - 1} "
+              f"in {pause:.0f}s", file=sys.stderr)
+        time.sleep(pause)
         wait = min(wait * 2, RETRY_MAX_WAIT)
 
 

@@ -4,6 +4,7 @@ A secondary rate limit asks for a pause, so the call is retried with
 growing backoff (or the Retry-After hint). A primary limit needs the
 hourly reset; retrying it would only hide the problem.
 """
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import ghp
+
+
+@pytest.fixture(autouse=True)
+def no_jitter(monkeypatch):
+    """Backoff assertions compare exact sleeps; jitter has its own test."""
+    monkeypatch.setattr(ghp, "_jitter", lambda: 0)
 
 
 def ok(cmd=("gh",)):
@@ -101,6 +108,7 @@ def test_primary_limit_fails_without_retry(monkeypatch):
         return fail("API rate limit already exceeded for user ID 1")
 
     monkeypatch.setattr(ghp.subprocess, "run", fake_run)
+    monkeypatch.setattr(ghp.time, "time", lambda: 1000)
     with pytest.raises(SystemExit):
         ghp.gh("api", "graphql", "-f", "query=x")
     # one failing query + one rate_limit hint; no retry of the query
@@ -125,3 +133,48 @@ def test_debug_rate_limit_survives_missing_payload(monkeypatch, capsys):
     ghp.debug_rate_limit({})
     ghp.debug_rate_limit(None)
     assert capsys.readouterr().err == ""
+
+
+def test_gateway_5xx_retries(monkeypatch):
+    results = [fail("HTTP 502: Bad Gateway"), ok()]
+    monkeypatch.setattr(ghp.subprocess, "run", lambda cmd, **k: results.pop(0))
+    sleeps = []
+    monkeypatch.setattr(ghp.time, "sleep", sleeps.append)
+    assert ghp.gh("project", "item-list").returncode == 0
+    assert sleeps == [5]
+
+
+def test_network_error_retries(monkeypatch):
+    results = [fail("Could not resolve host: api.github.com"), ok()]
+    monkeypatch.setattr(ghp.subprocess, "run", lambda cmd, **k: results.pop(0))
+    monkeypatch.setattr(ghp.time, "sleep", lambda s: None)
+    assert ghp.gh("project", "item-list").returncode == 0
+
+
+def test_jitter_is_added_to_the_pause(monkeypatch):
+    monkeypatch.setattr(ghp, "_jitter", lambda: 0.5)
+    results = [fail("secondary rate limit"), ok()]
+    monkeypatch.setattr(ghp.subprocess, "run", lambda cmd, **k: results.pop(0))
+    sleeps = []
+    monkeypatch.setattr(ghp.time, "sleep", sleeps.append)
+    ghp.gh("project", "item-list")
+    assert sleeps == [5.5]
+
+
+def test_primary_limit_waits_for_near_reset(monkeypatch):
+    results = [fail("API rate limit already exceeded for user ID 1"), ok()]
+
+    def fake_run(cmd, **kwargs):
+        if cmd[:2] == ["gh", "api"] and "rate_limit" in cmd:
+            return subprocess.CompletedProcess(
+                cmd, 0,
+                stdout=json.dumps({"resources": {"graphql": {"reset": 1010}}}),
+                stderr="")
+        return results.pop(0)
+
+    monkeypatch.setattr(ghp.subprocess, "run", fake_run)
+    monkeypatch.setattr(ghp.time, "time", lambda: 1000)
+    sleeps = []
+    monkeypatch.setattr(ghp.time, "sleep", sleeps.append)
+    assert ghp.gh("api", "graphql", "-f", "query=x").returncode == 0
+    assert sleeps == [12]
