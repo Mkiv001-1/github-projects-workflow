@@ -1,6 +1,8 @@
 ---
 name: github-projects-workflow
-description: Project-local GitHub Projects adapter for {{REPO}}. Canon: C:/git/github-projects-workflow
+description: >-
+  Project-local GitHub Projects adapter for {{REPO}}.
+  Canon: C:/git/github-projects-workflow
 ---
 
 # {{REPO}} — GitHub Projects

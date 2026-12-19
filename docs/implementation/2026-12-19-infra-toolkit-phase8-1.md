@@ -60,9 +60,10 @@ temp target removed after the test
     `~/.agents/skills`;
   - 7: the trading pack skills (`skeptic-review`, `experiment-protocol`,
     `backtest-honesty`, `data-integrity`) live in `~/.agents/skills`.
-- Still open: 4 (wsl helper scripts), 5 (`remote-ops` skill), 6 (`agents/qse`),
-  9 (`docs/sources.md`), 10 (full verify), 11 (skeptic pass), 12 (follow-ups;
-  thin overrides are tracked by #31).
+- Phases 4, 5, 9, 10 are done (sections below). Phases 2, 3, 6, 7 were marked
+  superseded by owner decision on 2026-12-19 (see the Issue body).
+- Still open: 11 (skeptic pass) and 12 (follow-ups; thin overrides are
+  tracked by #31).
 
 ## Phases 4, 5, 9, 10 (same session)
 
