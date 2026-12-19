@@ -81,12 +81,59 @@ def die(msg, code=1):
     sys.exit(code)
 
 
-def gh(*args, check=True):
-    r = subprocess.run(["gh", *args], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
-    if check and r.returncode != 0:
-        die(f"gh {' '.join(args)} -> {r.returncode}\n{r.stderr.strip()}")
-    return r
+# A secondary rate limit is transient: GitHub asks for a pause, not a
+# different request, so the call is retried with backoff. A primary limit
+# needs the hourly reset; retrying would only hide it.
+RETRY_MARKERS = ("secondary rate limit", "abuse detection")
+PRIMARY_MARKERS = ("rate limit exceeded", "rate limit already exceeded")
+RETRY_ATTEMPTS = 5
+RETRY_MAX_WAIT = 60
+
+
+def retry_after(stderr):
+    """Seconds from a 'Retry-After: N' hint, or None when absent."""
+    m = re.search(r"retry[- ]after[:\s]+(\d+)", stderr or "", re.IGNORECASE)
+    return int(m.group(1)) if m else None
+
+
+def rate_limit_hint():
+    """Reset times from the REST endpoint; it answers while GraphQL is spent."""
+    try:
+        r = subprocess.run(["gh", "api", "rate_limit"], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
+        res = json.loads(r.stdout or "{}").get("resources") or {}
+        parts = []
+        for name in ("core", "graphql"):
+            reset = (res.get(name) or {}).get("reset")
+            if reset:
+                at = time.strftime("%H:%M:%S", time.localtime(reset))
+                parts.append(f"{name} resets {at}")
+        return "; ".join(parts)
+    except Exception:
+        return ""
+
+
+def gh(*args, check=True, attempts=RETRY_ATTEMPTS):
+    wait = 5
+    for attempt in range(1, attempts + 1):
+        r = subprocess.run(["gh", *args], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        if r.returncode == 0 or not check:
+            return r
+        err = (r.stderr or "").lower()
+        secondary = any(m in err for m in RETRY_MARKERS)
+        if not secondary and any(m in err for m in PRIMARY_MARKERS):
+            hint = rate_limit_hint()
+            die(f"gh {' '.join(args)} -> primary rate limit"
+                + (f" ({hint})" if hint else "")
+                + f"\n{r.stderr.strip()}")
+        if attempt == attempts or not secondary:
+            die(f"gh {' '.join(args)} -> {r.returncode}\n{r.stderr.strip()}")
+        wait = min(retry_after(r.stderr) or wait, RETRY_MAX_WAIT)
+        print(f"ghp: rate limited, retry {attempt}/{attempts - 1} in {wait}s",
+              file=sys.stderr)
+        time.sleep(wait)
+        wait = min(wait * 2, RETRY_MAX_WAIT)
 
 
 def qualify_repo(owner, repo):
@@ -156,13 +203,26 @@ def find_item(owner, num, issue_num, retries=10, preset=None):
     die(f"issue #{issue_num} not on project {num} after {retries} tries")
 
 
+def debug_rate_limit(data):
+    """Print GraphQL cost/remaining under GHP_DEBUG; quiet otherwise."""
+    if not os.environ.get("GHP_DEBUG"):
+        return
+    rl = ((data or {}).get("data") or {}).get("rateLimit") or {}
+    if rl:
+        print(f"ghp: graphql cost={rl.get('cost')} remaining={rl.get('remaining')} "
+              f"resetAt={rl.get('resetAt')}", file=sys.stderr)
+
+
 def status_options(owner, proj_id):
     """-> {normalized_option_name: option_id} for the Status field."""
-    q = """query($id:ID!){node(id:$id){... on ProjectV2{
+    q = """query($id:ID!){rateLimit{cost remaining resetAt} node(id:$id){... on ProjectV2{
       fields(first:30){nodes{... on ProjectV2SingleSelectField{
         id name options{id name}}}}}}}"""
     r = gh("api", "graphql", "-f", f"query={q}", "-F", f"id={proj_id}")
-    fields = r.stdout and json.loads(r.stdout)["data"]["node"]["fields"]["nodes"]
+    data = json.loads(r.stdout) if r.stdout else {}
+    debug_rate_limit(data)
+    fields = (((data.get("data") or {}).get("node") or {})
+              .get("fields", {}).get("nodes") or [])
     for f in fields:
         if f.get("name", "").lower() == STATUS_FIELD_NAME:
             return {o["name"].strip().lower(): o["id"] for o in f["options"]}, f["id"]
@@ -667,11 +727,13 @@ def cmd_janitor(owner, repo, proj_num, proj_id, fix, stale_days):
 
 
 def cmd_fields(owner, proj_id):
-    q = """query($id:ID!){node(id:$id){... on ProjectV2{
+    q = """query($id:ID!){rateLimit{cost remaining resetAt} node(id:$id){... on ProjectV2{
       fields(first:30){nodes{... on ProjectV2SingleSelectField{
         id name options{id name}} ... on ProjectV2Field{id name}}}}}}"""
     r = gh("api", "graphql", "-f", f"query={q}", "-F", f"id={proj_id}")
-    for f in json.loads(r.stdout)["data"]["node"]["fields"]["nodes"]:
+    data = json.loads(r.stdout)
+    debug_rate_limit(data)
+    for f in data["data"]["node"]["fields"]["nodes"]:
         print(f"{f['id']}  {f['name']}")
         for o in f.get("options", []):
             print(f"    {o['id']}  {o['name']}")
