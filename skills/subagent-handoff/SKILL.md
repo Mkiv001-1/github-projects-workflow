@@ -68,6 +68,23 @@ Rules:
   transitions and checklist updates still happen per
   `skills/github-projects-workflow`.
 
+## Run checkpoint (long chains)
+
+The orchestrator alone keeps one checkpoint per run, e.g.
+`.pipeline/<run-id>/state.md`. It is working memory for the run, not a
+second tracker:
+
+- Records: run id, objective, constraints, acceptance criteria, route,
+  ordered tickets, active stage, repair count.
+- After each child result: child task id, verdict, changed paths, gate
+  evidence.
+- On resume: identify the run by id, reconcile an interrupted edit
+  against the working tree, and revalidate gates whose inputs changed.
+- Raw logs and source stay in child sessions; the checkpoint carries
+  verdicts, paths and evidence summaries only.
+- It never replaces the Issue body or board Status
+  (`skills/github-projects-workflow`).
+
 ## Project adapter
 
 This procedure is canonical here. A project keeps only a thin adapter

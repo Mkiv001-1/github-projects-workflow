@@ -74,6 +74,30 @@ Use when project policy requires skeptic (always, or experiments/research only).
      caught the findings AND the suite covering the touched area — not
      only the new fix.
    - **FAIL** → Status Todo or Ready, or a new Issue
+   - **BLOCKED** (no valid verdict: evidence unavailable or unverified) →
+     Status Blocked. The comment names the missing evidence and the unblock
+     condition. BLOCKED is not a round verdict and does not count in
+     `ghp rounds`.
+
+## Verdict contract
+
+A verdict advances work only when it is valid for the exact input it
+reviewed:
+
+- Required fields: round `rN`, the `VALID FOR` packet (or
+  `INPUT FINGERPRINTS`), the commands actually run and their observed
+  results, and per-criterion coverage (`covered` / `uncovered`).
+- Static inspection covers diff correctness; it does not cover runtime
+  behavior. A behavior change with no executed check is **BLOCKED**, not
+  PASS.
+- An incomplete reply is BLOCKED unless one focused follow-up resolves it.
+- Never convert missing execution into a pass. PASS requires every
+  acceptance criterion covered by evidence.
+- Publish BLOCKED as a plain comment, not with the canonical
+  `## Skeptic Review rN` heading: it must stay invisible to the cap
+  counter.
+- After a repair, the verdict is valid only for the new head; re-review
+  and re-run the applicable checks.
 
 ## Finding IDs
 
@@ -95,6 +119,9 @@ Rules:
 - If the same finding ID remains unresolved after **2 rework attempts**, the
   next state is `NEEDS DECISION`, not another silent retry.
 - New defects receive new IDs and do not count as repeats of old findings.
+- An identical repeated failure (same command, same error, no new fix
+  evidence) escalates to `NEEDS DECISION` immediately, even when the global
+  6-round cap still has room.
 
 ## Research skills bridge (`skeptic-review`)
 
