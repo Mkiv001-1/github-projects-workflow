@@ -1,7 +1,7 @@
-# Санitized audit of the C:\git workspace — 2026-12-25
+# Sanitized audit of the C:\git workspace — 2026-12-25
 
 This public artifact records the process evidence for the cross-repository audit.
-It intentionally omits private repository names, private file paths, resume/job-search
+It intentionally omits private repository names, private file paths, personal-workflow
 paths, and any file contents. Detailed findings were reported in the originating
 interactive session only.
 
